@@ -1,18 +1,15 @@
 package com.helltar.aibot.command.chat
 
 import com.helltar.aibot.chat.ChatHistoryManager
-import com.helltar.aibot.chat.SystemPrompt
+import com.helltar.aibot.chat.ChatMessage
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandNames
 import com.helltar.aibot.command.base.AiCommand
 import com.helltar.aibot.exceptions.ImageTooLargeException
 import com.helltar.aibot.exceptions.TelegramFormattingException
 import com.helltar.aibot.messages.BotMessages
-import com.helltar.aibot.openai.ApiConfig.ChatRole
-import com.helltar.aibot.openai.models.common.MessageData
-import com.helltar.aibot.openai.service.ChatReply
-import com.helltar.aibot.openai.service.ChatService
-import com.helltar.aibot.openai.service.VisionService
+import com.helltar.aibot.openai.service.ChatAnswer
+import com.helltar.aibot.openai.service.ChatRequest
 import io.github.oshai.kotlinlogging.KotlinLogging
 
 class Chat(ctx: BotCommandContext) : AiCommand(ctx) {
@@ -39,16 +36,15 @@ class Chat(ctx: BotCommandContext) : AiCommand(ctx) {
     private suspend fun answerInChat() {
         val messageId = processUserMessage() ?: return
 
-        // the context goes after the history: everything before it stays the same between requests and can be reused by the api as a cached prompt prefix
-        val input = chatHistoryManager.messages() + MessageData(ChatRole.SYSTEM, chatContext())
-        val reply = retrieveChatReply(input) ?: return
+        val messages = chatHistoryManager.messages()
+        val request = request(messages.dropLast(1), question = messages.last().content)
+        val reply = retrieveReply(request) ?: return
 
         sendAnswer(reply.text, messageId)
 
         // cut only after the answer is out, the user does not wait for the database
         reply.usage?.let { usage ->
-            val requestChars = SystemPrompt.instructions.length + input.sumOf { it.content.length }
-            chatHistoryManager.fitTokenBudget(usage.inputTokens, requestChars)
+            chatHistoryManager.fitTokenBudget(usage.inputTokens, request.textLength)
         }
     }
 
@@ -67,9 +63,12 @@ class Chat(ctx: BotCommandContext) : AiCommand(ctx) {
         chatHistoryManager.saveAssistantMessage(text)
     }
 
-    private suspend fun retrieveChatReply(input: List<MessageData>): ChatReply? =
+    private fun request(history: List<ChatMessage>, question: String, photo: ByteArray? = null) =
+        ChatRequest(userId, services.systemPrompt.instructions, history, question, chatContext(), photo)
+
+    private suspend fun retrieveReply(request: ChatRequest): ChatAnswer? =
         try {
-            ChatService(chatModel(), openaiApiKey(), userId, reasoningEffort()).getReply(input, SystemPrompt.instructions)
+            services.chatService.answer(chatModel(), reasoningEffort(), request)
         } catch (e: Exception) {
             log.error { e.message }
             replyToMessage(BotMessages.Chat.EXCEPTION)
@@ -78,7 +77,7 @@ class Chat(ctx: BotCommandContext) : AiCommand(ctx) {
 
     private fun chatContext(): String {
         val userName = message.from.userName ?: message.from.firstName
-        return SystemPrompt.context(roomName = message.chat.title ?: userName, userName, userId)
+        return services.systemPrompt.context(roomName = message.chat.title ?: userName, userName, userId)
     }
 
     private suspend fun retrieveVisionAnswer(prompt: String): String? {
@@ -90,16 +89,14 @@ class Chat(ctx: BotCommandContext) : AiCommand(ctx) {
                 return null
             }
 
-        return try {
-            VisionService(visionModel(), openaiApiKey(), userId, reasoningEffort())
-                .analyzeImage(prompt, photo, SystemPrompt.instructions, chatContext())
-        } catch (e: Exception) {
-            log.error { e.message }
-            replyToMessage(BotMessages.Chat.EXCEPTION)
-            null
-        } finally {
-            photo.delete()
-        }
+        val bytes =
+            try {
+                photo.readBytes()
+            } finally {
+                photo.delete()
+            }
+
+        return retrieveReply(request(history = emptyList(), prompt, bytes))?.text
     }
 
     private fun replyToMessage(text: String, messageId: Int) {

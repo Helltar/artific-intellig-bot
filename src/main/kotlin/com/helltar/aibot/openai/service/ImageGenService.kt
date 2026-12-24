@@ -1,28 +1,39 @@
 package com.helltar.aibot.openai.service
 
 import com.helltar.aibot.openai.ApiConfig.Endpoints
-import com.helltar.aibot.openai.HttpClient
-import com.helltar.aibot.openai.KtorHttpClient
+import com.helltar.aibot.openai.ApiUser
+import com.helltar.aibot.openai.OpenAiClient
 import com.helltar.aibot.openai.models.image.ImageGenRequestData
 import com.helltar.aibot.openai.models.image.ImageGenResponseData
 import io.ktor.client.call.*
 import java.util.*
 
-class ImageGenService(
-    private val model: String,
-    private val apiKey: String,
-    private val httpClient: HttpClient = KtorHttpClient
-) {
+class ImageGenService(private val client: OpenAiClient) {
 
     private companion object {
-        val BASE64_DECODER: Base64.Decoder = Base64.getDecoder()
+        const val SIZE = "1024x1024"
+
+        // left to the model it is the highest one, which takes twice the money and three times as long for a picture
+        // that telegram recompresses anyway
+        const val QUALITY = "medium"
+        const val OUTPUT_FORMAT = "jpeg"
     }
 
-    suspend fun generateImage(prompt: String, size: Int = 1024): ByteArray {
-        val request = ImageGenRequestData(model, prompt, n = 1, size = "${size}x${size}")
-        val response: ImageGenResponseData = httpClient.post(apiKey, Endpoints.IMAGES_GENERATIONS, request).body()
+    suspend fun generateImage(model: String, prompt: String, userId: Long): ByteArray {
+        val request =
+            ImageGenRequestData(
+                model = model,
+                prompt = prompt,
+                n = 1,
+                size = SIZE,
+                quality = QUALITY,
+                outputFormat = OUTPUT_FORMAT,
+                safetyIdentifier = ApiUser.safetyIdentifier(userId)
+            )
+
+        val response: ImageGenResponseData = client.post(Endpoints.IMAGES_GENERATIONS, request).body()
         val b64Json = response.data.first().b64Json ?: error("image API returned null b64_json")
-        val bytes = BASE64_DECODER.decode(b64Json)
-        return bytes
+
+        return Base64.getDecoder().decode(b64Json)
     }
 }

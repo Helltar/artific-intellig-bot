@@ -4,7 +4,6 @@ import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.command.CommandNames
 import com.helltar.aibot.command.base.AiCommand
-import com.helltar.aibot.openai.service.ImageGenService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.telegram.telegrambots.meta.api.methods.ActionType
 
@@ -28,7 +27,7 @@ class ImageGen(ctx: BotCommandContext) : AiCommand(ctx) {
         }
 
         try {
-            val bytes = ImageGenService(imagesModel(), openaiApiKey()).generateImage(argumentsString)
+            val bytes = services.imageGenService.generateImage(imagesModel(), argumentsString, userId)
             replyToMessageWithPhoto(bytes, argumentsString)
         } catch (e: Exception) {
             log.error { e.message }

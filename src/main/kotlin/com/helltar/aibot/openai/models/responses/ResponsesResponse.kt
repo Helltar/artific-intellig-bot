@@ -89,7 +89,7 @@ data class InputTokensDetailsData(
     @SerialName("cached_tokens")
     val cachedTokens: Int = 0,
 
-    // reported by the models that bill cache writes separately (gpt-5.6 and later)
+    // billed at a rate of its own, a quarter over plain input
     @SerialName("cache_write_tokens")
     val cacheWriteTokens: Int = 0
 )

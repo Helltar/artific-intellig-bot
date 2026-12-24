@@ -1,9 +1,9 @@
 package com.helltar.aibot.database.dao
 
 import com.helltar.aibot.chat.ChatHistoryStorage
+import com.helltar.aibot.chat.ChatMessage
 import com.helltar.aibot.database.Database.dbTransaction
 import com.helltar.aibot.database.tables.ChatMessagesTable
-import com.helltar.aibot.openai.models.common.MessageData
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inSubQuery
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -13,7 +13,7 @@ import java.time.Instant
 
 class ChatHistoryDao : ChatHistoryStorage {
 
-    override suspend fun insert(userId: Long, message: MessageData): Boolean = dbTransaction {
+    override suspend fun insert(userId: Long, message: ChatMessage): Boolean = dbTransaction {
         ChatMessagesTable
             .insert {
                 it[this.userId] = userId
@@ -22,13 +22,13 @@ class ChatHistoryDao : ChatHistoryStorage {
             }.insertedCount > 0
     }
 
-    override suspend fun loadHistory(userId: Long): List<Pair<MessageData, Instant>> = dbTransaction {
+    override suspend fun loadHistory(userId: Long): List<Pair<ChatMessage, Instant>> = dbTransaction {
         ChatMessagesTable
             .select(ChatMessagesTable.role, ChatMessagesTable.content, ChatMessagesTable.createdAt)
             .where { ChatMessagesTable.userId eq userId }
             .orderBy(ChatMessagesTable.id)
             .map {
-                MessageData(
+                ChatMessage(
                     it[ChatMessagesTable.role],
                     it[ChatMessagesTable.content]
                 ) to it[ChatMessagesTable.createdAt].toInstant()

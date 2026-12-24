@@ -1,6 +1,6 @@
+import com.helltar.aibot.chat.ChatMessage
 import com.helltar.aibot.database.dao.*
 import com.helltar.aibot.openai.ApiConfig.ChatRole
-import com.helltar.aibot.openai.models.common.MessageData
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.telegram.telegrambots.meta.api.objects.User
@@ -35,8 +35,8 @@ class DaoTest {
 
     @Test
     fun `the oldest history is deleted for one user only`() = runBlocking {
-        repeat(10) { chatHistoryDao.insert(id, MessageData(ChatRole.USER, "m$it")) }
-        repeat(3) { chatHistoryDao.insert(id + 1, MessageData(ChatRole.USER, "o$it")) }
+        repeat(10) { chatHistoryDao.insert(id, ChatMessage(ChatRole.USER, "m$it")) }
+        repeat(3) { chatHistoryDao.insert(id + 1, ChatMessage(ChatRole.USER, "o$it")) }
 
         assertEquals(4, chatHistoryDao.deleteOldest(id, 4))
         assertEquals((4..9).map { "m$it" }, chatHistoryDao.loadHistory(id).map { it.first.content })

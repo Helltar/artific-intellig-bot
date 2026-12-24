@@ -2,7 +2,6 @@ package com.helltar.aibot.chat
 
 import com.helltar.aibot.database.dao.chatHistoryDao
 import com.helltar.aibot.openai.ApiConfig.ChatRole
-import com.helltar.aibot.openai.models.common.MessageData
 import com.helltar.aibot.utils.DateTimeUtils.instantNow
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.sync.Mutex
@@ -25,24 +24,24 @@ class ChatHistoryManager(private val userId: Long, private val storage: ChatHist
         const val MAX_REQUEST_TOKENS = 32_000
         const val TRIMMED_HISTORY_TOKENS = MAX_REQUEST_TOKENS / 2
         val log = KotlinLogging.logger {}
-        val userChatContextMap = ConcurrentHashMap<Long, MutableList<Pair<MessageData, Instant>>>()
+        val userChatContextMap = ConcurrentHashMap<Long, MutableList<Pair<ChatMessage, Instant>>>()
         val userLocks = ConcurrentHashMap<Long, Mutex>()
     }
 
-    suspend fun history(): List<Pair<MessageData, Instant>> = withUserLock {
+    suspend fun history(): List<Pair<ChatMessage, Instant>> = withUserLock {
         chatContext().toList()
     }
 
-    suspend fun messages(): List<MessageData> = withUserLock {
+    suspend fun messages(): List<ChatMessage> = withUserLock {
         chatContext().map { it.first }
     }
 
     suspend fun saveAssistantMessage(message: String): Unit = withUserLock {
-        saveMessage(MessageData(ChatRole.ASSISTANT, message))
+        saveMessage(ChatMessage(ChatRole.ASSISTANT, message))
     }
 
     suspend fun saveUserMessage(messageText: String) = withUserLock {
-        saveMessage(MessageData(ChatRole.USER, messageText))
+        saveMessage(ChatMessage(ChatRole.USER, messageText))
     }
 
     /**
@@ -85,14 +84,14 @@ class ChatHistoryManager(private val userId: Long, private val storage: ChatHist
             false
     }
 
-    private suspend fun saveMessage(message: MessageData) {
+    private suspend fun saveMessage(message: ChatMessage) {
         val context = chatContext()
 
         if (storage.insert(userId, message))
             context.add(message to instantNow())
     }
 
-    private suspend fun chatContext(): MutableList<Pair<MessageData, Instant>> {
+    private suspend fun chatContext(): MutableList<Pair<ChatMessage, Instant>> {
         userChatContextMap[userId]?.let { return it }
         val history = storage.loadHistory(userId).toMutableList()
         return userChatContextMap.putIfAbsent(userId, history) ?: history

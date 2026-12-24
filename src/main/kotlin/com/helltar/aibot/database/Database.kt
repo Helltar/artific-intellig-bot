@@ -1,6 +1,6 @@
 package com.helltar.aibot.database
 
-import com.helltar.aibot.Config
+import com.helltar.aibot.BotConfig
 import com.helltar.aibot.database.Migrations.migrate
 import com.helltar.aibot.database.tables.*
 import com.zaxxer.hikari.HikariConfig
@@ -23,8 +23,8 @@ object Database {
     // how long a command waits for a connection when the database is unreachable
     private const val CONNECTION_TIMEOUT_MILLIS = 10_000L
 
-    fun init(config: Config.BotConfig, toggleableCommands: List<String>) {
-        val url = "jdbc:postgresql://${config.postgresqlHost}:5432/${config.databaseName}"
+    fun init(config: BotConfig, toggleableCommands: List<String>) {
+        val url = "jdbc:postgresql://${config.postgresqlHost}:${config.postgresqlPort}/${config.databaseName}"
         init(url, config.databaseUser, config.databasePassword, config.creatorId, toggleableCommands)
     }
 

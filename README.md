@@ -22,7 +22,7 @@ Edit **.env** and fill in your values:
 - `CREATOR_ID` — your Telegram user ID, e.g. `1234567890` (this user becomes the bot's owner)
 - `BOT_TOKEN` and `BOT_USERNAME` — the bot's token and username (e.g. `artific_intellig_bot`)
 - `OPENAI_API_KEY` — your [OpenAI API key](https://platform.openai.com/api-keys)
-- PostgreSQL connection settings (host, database name, user, password)
+- PostgreSQL connection settings (host, database name, user, password; the port is optional)
 
 > **Note:** Compose includes a ready-to-use PostgreSQL service, so `POSTGRESQL_HOST=postgres` works out of the box. To use your own external database instead, set `POSTGRESQL_HOST` to its host and remove the `postgres` service from `compose.yaml`.
 
@@ -115,7 +115,7 @@ Available only to `CREATOR_ID`:
 
 - `/addadmin <id> <username>` — add an admin, e.g. `/addadmin 123456789 username`
 - `/addchat` — add a chat to the allowlist; run it in the chat or pass a chat ID
-- `/chatmodel <model>` — set the OpenAI model for chat and vision
+- `/chatmodel <model>` — set the OpenAI model for chat and vision, any of the [current ones](https://developers.openai.com/api/docs/models)
 - `/imgmodel <model>` — set the model for image generation
-- `/effort <level>` — set the reasoning effort for chat and vision (default: `low`)
+- `/effort <level>` — set the reasoning effort for chat and vision (default: `low`); a level the model does not support is left to the model
 - `/slowmode` — configure the rate limit (default: 10 requests per hour per user)

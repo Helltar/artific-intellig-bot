@@ -6,7 +6,7 @@ import com.annimon.tgbotsmodule.commands.CommandRegistry
 import com.annimon.tgbotsmodule.commands.SimpleCommand
 import com.annimon.tgbotsmodule.commands.authority.SimpleAuthority
 import com.annimon.tgbotsmodule.commands.context.MessageContext
-import com.helltar.aibot.Config.BotConfig
+import com.helltar.aibot.BotServices
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandExecutor
 import com.helltar.aibot.command.CommandNames.Admin.CMD_ADMIN_LIST
@@ -57,7 +57,9 @@ import org.telegram.telegrambots.meta.api.objects.Update
 import org.telegram.telegrambots.meta.api.objects.message.Message
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException
 
-class ArtificIntelligBotHandler(botModuleOptions: BotModuleOptions, private val botConfig: BotConfig) : BotHandler(botModuleOptions) {
+class ArtificIntelligBotHandler(private val services: BotServices) : BotHandler(BotModuleOptions.createDefault(services.config.telegramBotToken)) {
+
+    private val botConfig = services.config
 
     private val authority = SimpleAuthority(botConfig.creatorId)
     private val registry = CommandRegistry(botConfig.telegramBotUsername, authority)
@@ -135,14 +137,14 @@ class ArtificIntelligBotHandler(botModuleOptions: BotModuleOptions, private val 
     private fun processMessage(update: Update, message: Message) {
         if (hasMention(message)) return
         if (message.replyToMessage.hasAudio() || message.replyToMessage.hasVoice()) return
-        executeLongRunningCommand(Chat(BotCommandContext(MessageContext(this, update, ""), botConfig)))
+        executeLongRunningCommand(Chat(BotCommandContext(MessageContext(this, update, ""), services)))
     }
 
     private fun hasMention(message: Message): Boolean =
         message.entities.orEmpty().any { it.type == EntityType.MENTION || it.type == EntityType.TEXTMENTION }
 
     private fun registerCommand(command: String, botCommand: CommandFactory, options: CommandOptions) {
-        registry.register(SimpleCommand("/$command") { commandExecutor.execute(botCommand(BotCommandContext(it, botConfig)), options) })
+        registry.register(SimpleCommand("/$command") { commandExecutor.execute(botCommand(BotCommandContext(it, services)), options) })
     }
 
     private fun registerSimpleCommand(command: String, botCommand: CommandFactory, checkRights: Boolean = false) {

@@ -2,27 +2,26 @@ import com.helltar.aibot.openai.service.ImageGenService
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import java.util.*
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
+import kotlin.test.*
 
 class ImageGenServiceTest {
 
     @Test
-    fun `generateImage posts prompt and decodes b64_json from response`() = runBlocking {
-        val imageBytes = "fake png bytes".toByteArray()
-        val b64Json = Base64.getEncoder().encodeToString(imageBytes)
-        val httpClient = FakeOpenAiHttpClient("""{ "created": 1, "data": [ { "b64_json": "$b64Json" } ] }""")
+    fun `the prompt is sent with the price of the image fixed, and the image is decoded`() = runBlocking {
+        val imageBytes = "fake jpeg bytes".toByteArray()
+        val client = FakeOpenAiClient(FakeOpenAiClient.FakeResponse("""{ "data": [ { "b64_json": "${Base64.getEncoder().encodeToString(imageBytes)}" } ] }"""))
 
-        val result = ImageGenService("gpt-image-test", "sk-test", httpClient).generateImage("a cat", size = 512)
+        assertContentEquals(imageBytes, ImageGenService(client).generateImage("gpt-image-test", "a cat", userId = 1234567890))
 
-        assertContentEquals(imageBytes, result)
-        assertEquals("/v1/images/generations", httpClient.requestPath)
+        val (path, body) = client.requests.single()
+        fun string(key: String) = body[key]?.jsonPrimitive?.content
 
-        val body = Json.parseToJsonElement(httpClient.requestBody).jsonObject
-        assertEquals("gpt-image-test", body["model"]?.jsonPrimitive?.content)
-        assertEquals("a cat", body["prompt"]?.jsonPrimitive?.content)
-        assertEquals(1, body["n"]?.jsonPrimitive?.int)
-        assertEquals("512x512", body["size"]?.jsonPrimitive?.content)
+        assertEquals("/v1/images/generations", path)
+        assertEquals("gpt-image-test", string("model"))
+        assertEquals("a cat", string("prompt"))
+        assertEquals("1024x1024", string("size"))
+        assertEquals("medium", string("quality"), "left out, the model takes the most expensive one")
+        assertEquals("jpeg", string("output_format"))
+        assertFalse(assertNotNull(string("safety_identifier")).contains("1234567890"))
     }
 }

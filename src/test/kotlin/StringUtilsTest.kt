@@ -1,4 +1,5 @@
 import com.helltar.aibot.utils.StringUtils.singleLineTruncated
+import com.helltar.aibot.utils.StringUtils.truncated
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -26,6 +27,14 @@ class StringUtilsTest {
 
     @Test
     fun `truncation applies to length after collapsing whitespace`() {
-        assertEquals("a b…", "a\n\n\nb c".singleLineTruncated(3))
+        assertEquals("a b…", "a\n\n\nb cd".singleLineTruncated(3))
+        assertEquals("ab…", "ab😀cd".singleLineTruncated(3), "an emoji is not cut in half")
+    }
+
+    @Test
+    fun `truncated fits the limit with the ellipsis and never cuts an emoji in half`() {
+        assertEquals("12345", "12345".truncated(5))
+        assertEquals("1234…", "123456".truncated(5))
+        assertEquals("123…", "123😀56".truncated(5))
     }
 }

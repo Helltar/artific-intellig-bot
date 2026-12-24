@@ -1,9 +1,6 @@
 package com.helltar.aibot.command
 
 import com.annimon.tgbotsmodule.commands.context.MessageContext
-import com.helltar.aibot.Config.BotConfig
+import com.helltar.aibot.BotServices
 
-data class BotCommandContext(
-    val messageContext: MessageContext,
-    val botConfig: BotConfig
-)
+class BotCommandContext(val messageContext: MessageContext, val services: BotServices)

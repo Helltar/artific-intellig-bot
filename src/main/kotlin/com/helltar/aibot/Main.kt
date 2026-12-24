@@ -1,6 +1,5 @@
 package com.helltar.aibot
 
-import com.annimon.tgbotsmodule.BotModuleOptions
 import com.helltar.aibot.bot.ArtificIntelligBotHandler
 import com.helltar.aibot.bot.TolerantGetUpdates
 import com.helltar.aibot.chat.SystemPrompt
@@ -29,13 +28,12 @@ fun main() {
 }
 
 private fun startBot() {
-    val config = Config.botConfig
+    val config = BotConfig.fromEnvironment()
 
     Database.init(config, toggleableCommands)
 
-    SystemPrompt.load()
-
-    val handler = ArtificIntelligBotHandler(BotModuleOptions.createDefault(config.telegramBotToken), config)
+    val services = BotServices(config, SystemPrompt.load(config.personalityFile))
+    val handler = ArtificIntelligBotHandler(services)
 
     // docker only marks a container unhealthy, it never restarts one, so a stalled loop has to end the process itself
     val heartbeat =

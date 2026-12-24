@@ -1,7 +1,7 @@
+import com.helltar.aibot.chat.ChatMessage
 import com.helltar.aibot.chat.ChatHistoryManager
 import com.helltar.aibot.chat.ChatHistoryStorage
 import com.helltar.aibot.openai.ApiConfig.ChatRole
-import com.helltar.aibot.openai.models.common.MessageData
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
@@ -11,15 +11,15 @@ import kotlin.test.*
    the system prompt is built per request by SystemPrompt and is never a part of the history. */
 private class FakeChatHistoryStorage : ChatHistoryStorage {
 
-    val stored = mutableListOf<MessageData>()
+    val stored = mutableListOf<ChatMessage>()
     var deleteCalls = 0
 
-    override suspend fun insert(userId: Long, message: MessageData): Boolean {
+    override suspend fun insert(userId: Long, message: ChatMessage): Boolean {
         stored.add(message)
         return true
     }
 
-    override suspend fun loadHistory(userId: Long): List<Pair<MessageData, Instant>> =
+    override suspend fun loadHistory(userId: Long): List<Pair<ChatMessage, Instant>> =
         stored.map { it to Instant.now() }
 
     override suspend fun deleteOldest(userId: Long, count: Int): Int {
@@ -133,8 +133,8 @@ class ChatHistoryManagerTest {
 
     @Test
     fun `existing history is loaded from storage`() = runBlocking {
-        storage.stored += MessageData(ChatRole.USER, "old question")
-        storage.stored += MessageData(ChatRole.ASSISTANT, "old answer")
+        storage.stored += ChatMessage(ChatRole.USER, "old question")
+        storage.stored += ChatMessage(ChatRole.ASSISTANT, "old answer")
 
         assertEquals(listOf("old question", "old answer"), manager.messages().map { it.content })
     }

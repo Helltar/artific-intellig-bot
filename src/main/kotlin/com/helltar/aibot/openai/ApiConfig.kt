@@ -12,7 +12,7 @@ object ApiConfig {
     object ChatRole {
         const val USER = "user"
         const val ASSISTANT = "assistant"
-        const val SYSTEM = "system"
+        const val DEVELOPER = "developer"
     }
 
     object InputContentType {
@@ -31,7 +31,7 @@ object ApiConfig {
         // not an api value: the reasoning field is omitted and the model uses its own default
         const val MODEL_DEFAULT = "default"
 
-        // supported values are model-dependent, an unsupported one is rejected by the api with 400
-        val VALUES = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
+        // not every model takes every one of them, `none` for example; see ChatService for what happens then
+        val VALUES = listOf("none", "low", "medium", "high", "xhigh", "max")
     }
 }

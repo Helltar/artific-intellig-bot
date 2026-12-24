@@ -22,7 +22,7 @@ class UpdateChatModel(ctx: BotCommandContext) : BotCommand(ctx) {
             return
         }
 
-        if (configurationsDao.updateChatModel(modelName) && configurationsDao.updateVisionModel(modelName))
+        if (configurationsDao.updateChatModel(modelName))
             replyToMessage(BotMessages.Models.chatSuccessUpdate(modelName))
         else
             replyToMessage(BotMessages.Models.CHAT_FAIL_UPDATE)

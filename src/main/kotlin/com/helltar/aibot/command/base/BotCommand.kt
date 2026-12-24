@@ -11,8 +11,8 @@ abstract class BotCommand(commandContext: BotCommandContext) : BaseCommand(comma
 
     protected open val chatAction: ActionType = ActionType.TYPING
 
-    private val botConfig = commandContext.botConfig
-    private val accessSupport = CommandAccessSupport(ctx, userId, botConfig.creatorId, botConfig.telegramBotUsername)
+    protected val services = commandContext.services
+    private val accessSupport = CommandAccessSupport(ctx, userId, services.config.creatorId, services.config.telegramBotUsername)
     private val messageSupport = CommandMessageSupport(ctx, message, replyMessage)
 
     suspend fun isCommandDisabled(command: String) =

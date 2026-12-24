@@ -2,12 +2,12 @@ package com.helltar.aibot.command.chat
 
 import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.chat.ChatHistoryManager
+import com.helltar.aibot.chat.ChatMessage
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandNames
 import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.exceptions.TelegramFormattingException
 import com.helltar.aibot.openai.ApiConfig.ChatRole
-import com.helltar.aibot.openai.models.common.MessageData
 import com.helltar.aibot.utils.StringUtils.singleLineTruncated
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.util.*
@@ -58,7 +58,7 @@ class ChatCtx(ctx: BotCommandContext) : BotCommand(ctx) {
             }
         }
 
-    private fun formatUserChatHistory(userChatHistory: List<Pair<MessageData, Instant>>): String {
+    private fun formatUserChatHistory(userChatHistory: List<Pair<ChatMessage, Instant>>): String {
         val userMessages = userChatHistory.filter { it.first.role == ChatRole.USER }
 
         if (userMessages.isEmpty())
