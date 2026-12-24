@@ -13,13 +13,16 @@ repositories {
 }
 
 dependencies {
-    implementation(libs.tgbots.module) { exclude("org.telegram", "telegrambots-webhook") }
+    implementation(libs.tgbots.module) {
+        // both are for its own runner, which the bot does without
+        exclude("org.telegram", "telegrambots-webhook")
+        exclude("tools.jackson.dataformat", "jackson-dataformat-yaml")
+    }
     implementation(libs.heartbeat)
     implementation(libs.bundles.ktor)
     implementation(libs.bundles.exposed)
     implementation(libs.hikaricp)
     runtimeOnly(libs.postgresql)
-    implementation(libs.jackson.module.kotlin)
     implementation(libs.dotenv.kotlin)
     implementation(libs.kotlin.logging.jvm)
     runtimeOnly(libs.logback.classic)
