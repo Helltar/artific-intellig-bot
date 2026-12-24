@@ -7,15 +7,21 @@ import com.helltar.aibot.command.CommandNames.toggleableCommands
 import com.helltar.aibot.database.Database
 import com.helltar.heartbeat.Heartbeat
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.runBlocking
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication
 import org.telegram.telegrambots.longpolling.util.ExponentialBackOff
 import org.telegram.telegrambots.longpolling.util.TelegramOkHttpClientFactory
 import org.telegram.telegrambots.meta.TelegramUrl
 import tools.jackson.databind.json.JsonMapper
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.seconds
 
 private val log = KotlinLogging.logger {}
+
+// docker kills the container 10 seconds after asking it to stop
+private val SHUTDOWN_TIMEOUT = 8.seconds
 
 fun main() {
     try {
@@ -48,6 +54,15 @@ private fun startBot() {
     // request. the update consumer would not do: the session skips it entirely on an empty batch, so a bot nobody
     // writes to would look dead within minutes.
     application.registerBot(config.telegramBotToken, { TelegramUrl.DEFAULT_URL }, heartbeat.beatOn(::TolerantGetUpdates), handler)
+
+    Runtime.getRuntime().addShutdownHook(
+        thread(start = false, name = "shutdown") {
+            handler.stopHandlingUpdates()
+            runCatching { application.stop() }
+            runBlocking { handler.awaitRunningCommands(SHUTDOWN_TIMEOUT) }
+            Database.close()
+        }
+    )
 
     log.info { "the bot @${config.telegramBotUsername} is running" }
 }

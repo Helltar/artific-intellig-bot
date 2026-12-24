@@ -8,7 +8,7 @@ import org.testcontainers.utility.MountableFile
 import java.io.File
 
 /* A postgres for the database tests, started on first use and shared by them: every test takes a
-   database of its own in it. Without docker the database tests are skipped. */
+   database of its own in it. Without docker the database tests are skipped, except on ci. */
 class TestPostgres private constructor(image: String) {
 
     companion object {
@@ -34,6 +34,7 @@ class TestPostgres private constructor(image: String) {
         val previous by lazy { TestPostgres("postgres:17") }
 
         fun assumeDocker() {
+            check(dockerAvailable || System.getenv("CI") == null) { "docker is not available, and ci must not pass without the database tests" }
             Assumptions.assumeTrue(dockerAvailable, "docker is not available, the database tests are skipped")
         }
     }

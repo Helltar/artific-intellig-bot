@@ -86,12 +86,15 @@ Then restart the bot. It refuses to start if the path is set but the file cannot
 
 ### Chat and images
 
-- `/chat` — chat with the bot; reply to a photo to analyze it
+- `/chat` — chat with the bot; reply to a photo to ask about it, or to any message to ask about its text
 - `/imgen` — generate an image from a text prompt
-- `/chatctx` — show your dialogue history
-- `/chatrm` — clear your dialogue history
+- `/chatctx` — show your dialogue history in this chat
+- `/chatrm` — clear your dialogue history in this chat
 
 > **Tip:** reply to any of the bot's messages to continue the conversation without typing `/chat`.
+
+The history is separate for every user in every chat: what you write to the bot in private never comes up in a group. It is
+stored in your PostgreSQL database until it is cleared or gives way to newer messages, and is sent to OpenAI with every question.
 
 ### General
 
@@ -118,4 +121,4 @@ Available only to `CREATOR_ID`:
 - `/chatmodel <model>` — set the OpenAI model for chat and vision, any of the [current ones](https://developers.openai.com/api/docs/models)
 - `/imgmodel <model>` — set the model for image generation
 - `/effort <level>` — set the reasoning effort for chat and vision (default: `low`); a level the model does not support is left to the model
-- `/slowmode` — configure the rate limit (default: 10 requests per hour per user)
+- `/slowmode <requests>` — set how many requests a user may make per hour, counted from the first one (default: 10)

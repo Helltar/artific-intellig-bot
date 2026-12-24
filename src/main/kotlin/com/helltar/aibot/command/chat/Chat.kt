@@ -1,152 +1,77 @@
 package com.helltar.aibot.command.chat
 
-import com.helltar.aibot.chat.ChatHistoryManager
-import com.helltar.aibot.chat.ChatMessage
+import com.helltar.aibot.chat.ChatHistory
+import com.helltar.aibot.chat.DialogId
+import com.helltar.aibot.chat.UserPrompt
+import com.helltar.aibot.chat.UserPrompt.Problem
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.AiCommand
-import com.helltar.aibot.exceptions.ImageTooLargeException
-import com.helltar.aibot.exceptions.TelegramFormattingException
+import com.helltar.aibot.database.dao.configurationsDao
 import com.helltar.aibot.messages.BotMessages
-import com.helltar.aibot.openai.service.ChatAnswer
 import com.helltar.aibot.openai.service.ChatRequest
+import com.helltar.aibot.telegram.asHtmlText
+import com.helltar.aibot.telegram.authorName
+import com.helltar.aibot.telegram.authorUsername
+import com.helltar.aibot.telegram.withModelMarkupRepaired
+import com.helltar.aibot.telegram.withoutHtmlMarkup
 import io.github.oshai.kotlinlogging.KotlinLogging
 
-class Chat(ctx: BotCommandContext) : AiCommand(ctx) {
+class Chat(context: BotCommandContext) : BotCommand(context) {
 
     private companion object {
-        const val USER_MESSAGE_LIMIT = 4000
-        const val IMAGE_SIZE_LIMIT_BYTES = 1024 * 1024
-        const val VISION_DEFAULT_PROMPT = "What's in this image?"
         val log = KotlinLogging.logger {}
     }
 
-    private val chatHistoryManager = ChatHistoryManager(userId)
-
-    override suspend fun run() {
-        if (replyMessage?.hasPhoto() == true)
-            answerAboutPhoto()
-        else
-            answerInChat()
-    }
+    private val dialog = DialogId(message.chatId, authorId)
+    private val chatHistory = ChatHistory()
+    private val prompt = UserPrompt(message, argumentsString, services.config.telegramBotUsername)
 
     override fun commandName() =
         CommandNames.User.CMD_CHAT
 
-    private suspend fun answerInChat() {
-        val messageId = processUserMessage() ?: return
-
-        val messages = chatHistoryManager.messages()
-        val request = request(messages.dropLast(1), question = messages.last().content)
-        val reply = retrieveReply(request) ?: return
-
-        sendAnswer(reply.text, messageId)
-
-        // cut only after the answer is out, the user does not wait for the database
-        reply.usage?.let { usage ->
-            chatHistoryManager.fitTokenBudget(usage.inputTokens, request.textLength)
-        }
-    }
-
-    private suspend fun answerAboutPhoto() {
-        val prompt =
-            argumentsString.takeIf { it.isNotBlank() }
-                ?: VISION_DEFAULT_PROMPT
-
-        chatHistoryManager.saveUserMessage(prompt)
-
-        retrieveVisionAnswer(prompt)?.let { sendAnswer(it, message.messageId) }
-    }
-
-    private suspend fun sendAnswer(text: String, messageId: Int) {
-        replyToMessage(text, messageId)
-        chatHistoryManager.saveAssistantMessage(text)
-    }
-
-    private fun request(history: List<ChatMessage>, question: String, photo: ByteArray? = null) =
-        ChatRequest(userId, services.systemPrompt.instructions, history, question, chatContext(), photo)
-
-    private suspend fun retrieveReply(request: ChatRequest): ChatAnswer? =
-        try {
-            services.chatService.answer(chatModel(), reasoningEffort(), request)
-        } catch (e: Exception) {
-            log.error { e.message }
-            replyToMessage(BotMessages.Chat.EXCEPTION)
-            null
+    override fun inputProblem(): String? =
+        when (prompt.problem) {
+            Problem.EMPTY -> BotMessages.Chat.HELLO
+            Problem.TOO_LONG -> BotMessages.Command.manyCharacters(UserPrompt.QUESTION_LENGTH_LIMIT)
+            Problem.REPLIED_WITHOUT_TEXT -> BotMessages.Chat.MESSAGE_TEXT_NOT_FOUND
+            null -> null
         }
 
-    private fun chatContext(): String {
-        val userName = message.from.userName ?: message.from.firstName
-        return services.systemPrompt.context(roomName = message.chat.title ?: userName, userName, userId)
-    }
+    override suspend fun run() {
+        val history = chatHistory.messages(dialog)
+        val question = prompt.text(history)
 
-    private suspend fun retrieveVisionAnswer(prompt: String): String? {
-        val photo =
+        val request =
+            ChatRequest(
+                userId = authorId,
+                instructions = services.systemPrompt.instructions,
+                history = history,
+                question = question,
+                context = requestContext()
+            )
+
+        val answer =
             try {
-                downloadPhoto(limitBytes = IMAGE_SIZE_LIMIT_BYTES) ?: return null
-            } catch (_: ImageTooLargeException) {
-                replyToMessage(BotMessages.Chat.imageMustBeLessThan(IMAGE_SIZE_LIMIT_BYTES))
-                return null
+                val photo = prompt.photoFileId?.let(replies::downloadPhoto)
+                services.chatService.answer(configurationsDao.chatModel(), configurationsDao.reasoningEffort(), request.copy(photo = photo))
+            } catch (e: Exception) {
+                log.error(e) { "no answer for user $authorId" }
+                reply(BotMessages.Chat.EXCEPTION)
+                return
             }
 
-        val bytes =
-            try {
-                photo.readBytes()
-            } finally {
-                photo.delete()
-            }
+        // an answer of nothing but markup is shown as it is
+        val answerHtml = answer.text.withModelMarkupRepaired().takeIf { it.withoutHtmlMarkup().isNotBlank() } ?: answer.text.asHtmlText()
+        replies.sendText(answerHtml, prompt.answeredMessageId)
 
-        return retrieveReply(request(history = emptyList(), prompt, bytes))?.text
+        // the user has the answer already and does not wait for the database
+        chatHistory.saveExchange(dialog, question, answerHtml)
+        answer.usage?.let { chatHistory.fitTokenBudget(dialog, it.inputTokens, request.textLength) }
     }
 
-    private fun replyToMessage(text: String, messageId: Int) {
-        try {
-            super.replyToMessage(text, messageId, webPagePreview = false)
-        } catch (e: TelegramFormattingException) {
-            log.error { e.message }
-            replyWithHtmlDocument(text, BotMessages.Chat.savedToFile("response"))
-        }
-    }
-
-    private suspend fun processUserMessage(): Int? {
-        if (isNotReply && argumentsString.isBlank()) {
-            replyToMessage(BotMessages.Chat.HELLO)
-            return null
-        }
-
-        var text: String? = argumentsString
-        var messageId = message.messageId
-
-        if (isReply) {
-            val message = replyMessage!!
-
-            if (isNotMyMessage(message)) {
-                text = message.text ?: message.caption
-                messageId = message.messageId
-
-                if (text.isNullOrBlank()) {
-                    replyToMessage(BotMessages.Chat.MESSAGE_TEXT_NOT_FOUND, messageId)
-                    return null
-                }
-
-                if (argumentsString.isNotBlank()) {
-                    text = "$argumentsString: '$text'"
-                    messageId = this.message.messageId
-                }
-            } else
-                text = this.message.text
-        }
-
-        return text?.let {
-            text = it.trim()
-
-            if (text.length <= USER_MESSAGE_LIMIT) {
-                chatHistoryManager.saveUserMessage(text)
-                messageId
-            } else {
-                replyToMessage(BotMessages.Command.manyCharacters(USER_MESSAGE_LIMIT))
-                null
-            }
-        }
+    private fun requestContext(): String {
+        val userName = message.authorUsername ?: message.authorName
+        return services.systemPrompt.context(roomName = message.chat.title ?: userName, userName, authorId)
     }
 }

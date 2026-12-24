@@ -1,31 +1,27 @@
 package com.helltar.aibot.command.admin.settings
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.database.dao.configurationsDao
+import com.helltar.aibot.messages.BotMessages
 
-class UpdateImageGenModel(ctx: BotCommandContext) : BotCommand(ctx) {
+class UpdateImageGenModel(context: BotCommandContext) : BotCommand(context) {
 
     override suspend fun run() {
-        if (arguments.isEmpty()) {
-            val imagesModel = configurationsDao.imageGenModel()
-            replyToMessage(BotMessages.Usage.updateImageGenModel(imagesModel))
-            return
-        }
+        val model = arguments.firstOrNull()
 
-        val modelName = arguments[0].trim()
+        val text =
+            when {
+                model == null -> BotMessages.Usage.updateImageGenModel(configurationsDao.imageGenModel())
+                !model.isModelName() -> BotMessages.Models.BAD_MODEL_NAME
+                else -> {
+                    configurationsDao.updateImageGenModel(model)
+                    BotMessages.Models.imagesSuccessUpdate(model)
+                }
+            }
 
-        if (modelName.length < 3) {
-            replyToMessage(BotMessages.Models.BAD_MODEL_NAME_LENGTH)
-            return
-        }
-
-        if (configurationsDao.updateImageGenModel(modelName))
-            replyToMessage(BotMessages.Models.imagesSuccessUpdate(modelName))
-        else
-            replyToMessage(BotMessages.Models.IMAGES_FAIL_UPDATE)
+        reply(text)
     }
 
     override fun commandName() =

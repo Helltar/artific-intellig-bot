@@ -1,14 +1,14 @@
 package com.helltar.aibot.command.general
 
-import com.helltar.aibot.messages.BotMessages
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
+import com.helltar.aibot.messages.BotMessages
 
-class About(ctx: BotCommandContext) : BotCommand(ctx) {
+class About(context: BotCommandContext) : BotCommand(context) {
 
     override suspend fun run() {
-        replyToMessage(BotMessages.General.about(), webPagePreview = true)
+        reply(BotMessages.General.about(), webPagePreview = true)
     }
 
     override fun commandName() =

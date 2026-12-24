@@ -37,12 +37,16 @@ internal object Migrations {
     // a table every database made before the migrations has, and no later one
     private object LegacyChatHistoryTable : Table("chathistory")
 
+    // the databases of 0.9.96 and earlier have this one, but no chathistory yet
+    private object LegacyAdminsTable : Table("sudoers")
+
     private class Migration(val version: Int, val description: String, val statements: () -> List<String>)
 
     // append only: a released migration never changes, a new change is a new version
     private val migrations =
         listOf(
-            Migration(1, "snake_case table names, timestamptz, chat message index, drop unused tables") { snakeCaseAndTimestamptz() }
+            Migration(1, "snake_case table names, timestamptz, chat message index, drop unused tables") { snakeCaseAndTimestamptz() },
+            Migration(2, "a chat history of its own for every chat") { historyPerChat() }
         )
 
     fun JdbcTransaction.migrate() {
@@ -69,14 +73,18 @@ internal object Migrations {
             ?.get(SchemaVersionTable.version.max())
 
     // a database without a version is either new, or from before the migrations and still to be migrated
-    private fun baseline(): Int =
-        if (LegacyChatHistoryTable.exists())
-            0
-        else {
-            val latest = migrations.last().version
-            SchemaVersionTable.insert { it[version] = latest }
-            latest
+    private fun baseline(): Int {
+        if (LegacyChatHistoryTable.exists()) return 0
+
+        // taking it for a new one would start with no admins, bans and chats, as if they had never been there
+        check(!LegacyAdminsTable.exists()) {
+            "the database was made by version 0.9.96 or earlier: run version 1.1.0 on it once, then this one"
         }
+
+        val latest = migrations.last().version
+        SchemaVersionTable.insert { it[version] = latest }
+        return latest
+    }
 
     private fun snakeCaseAndTimestamptz(): List<String> =
         buildList {
@@ -112,6 +120,18 @@ internal object Migrations {
             // left behind by features removed long ago; apikeys still holds the openai key that moved to the environment
             add("DROP TABLE IF EXISTS apikeys, privacypolicies, files, globalslowmode, chatwhitelist")
         }
+
+    /*
+     * where the old messages were written is not known, so they go to the private chat with the bot, whose id is
+     * the id of the user: nobody else can read them there. the default stays, see ChatMessagesTable.
+     */
+    private fun historyPerChat(): List<String> =
+        listOf(
+            "ALTER TABLE chat_messages ADD COLUMN chat_id BIGINT DEFAULT 0 NOT NULL",
+            "UPDATE chat_messages SET chat_id = user_id",
+            "DROP INDEX chat_messages_user_id_id",
+            "CREATE INDEX chat_messages_chat_id_user_id_id ON chat_messages (chat_id, user_id, id)"
+        )
 
     // the constraints keep the names they got from the old table, a new database names them after the new one
     private fun renameTable(old: String, new: String): List<String> =

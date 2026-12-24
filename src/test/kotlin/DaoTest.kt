@@ -1,12 +1,16 @@
 import com.helltar.aibot.chat.ChatMessage
+import com.helltar.aibot.chat.DialogId
 import com.helltar.aibot.database.dao.*
+import com.helltar.aibot.database.utcNow
 import com.helltar.aibot.openai.ApiConfig.ChatRole
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
-import org.telegram.telegrambots.meta.api.objects.User
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.*
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.*
@@ -33,23 +37,62 @@ class DaoTest {
         TransactionManager.defaultDatabase = database // the daos run in the default database
     }
 
+    private fun messages(vararg texts: String) = texts.map { ChatMessage(ChatRole.USER, it) }
+
+    private suspend fun texts(dialog: DialogId) = chatHistoryDao.load(dialog).map { it.message.content }
+
     @Test
-    fun `the oldest history is deleted for one user only`() = runBlocking {
-        repeat(10) { chatHistoryDao.insert(id, ChatMessage(ChatRole.USER, "m$it")) }
-        repeat(3) { chatHistoryDao.insert(id + 1, ChatMessage(ChatRole.USER, "o$it")) }
+    fun `every chat has a history of its own`() = runBlocking {
+        val inGroup = DialogId(-id, id)
+        val inPrivate = DialogId(id, id)
+        val ofAnother = DialogId(-id, id + 1)
 
-        assertEquals(4, chatHistoryDao.deleteOldest(id, 4))
-        assertEquals((4..9).map { "m$it" }, chatHistoryDao.loadHistory(id).map { it.first.content })
+        chatHistoryDao.insert(inGroup, messages("g0", "g1", "g2", "g3"))
+        chatHistoryDao.insert(inPrivate, messages("private"))
+        chatHistoryDao.insert(ofAnother, messages("another"))
 
-        assertEquals(6, chatHistoryDao.deleteOldest(id, 100))
-        assertEquals(3, chatHistoryDao.loadHistory(id + 1).size, "another user's history must stay")
+        assertEquals(3, chatHistoryDao.deleteOldest(inGroup, 3))
+        assertEquals(listOf("g3"), texts(inGroup))
+
+        assertTrue(chatHistoryDao.clear(inGroup))
+        assertFalse(chatHistoryDao.clear(inGroup), "there is nothing left to clear")
+        assertEquals(listOf("private"), texts(inPrivate))
+        assertEquals(listOf("another"), texts(ofAnother))
+    }
+
+    @Test
+    fun `the slow mode counts an hour from the first request`() = runBlocking {
+        val start = utcNow().truncatedTo(ChronoUnit.SECONDS) // postgres keeps microseconds only
+
+        assertNull(slowmodeDao.take(id, limit = 2, now = start))
+        assertNull(slowmodeDao.take(id, limit = 2, now = start.plusMinutes(50)))
+        assertEquals(Duration.ofMinutes(5), slowmodeDao.take(id, limit = 2, now = start.plusMinutes(55)))
+
+        assertNull(slowmodeDao.take(id, limit = 2, now = start.plusMinutes(60)), "requests spread over the hour must not move its end")
+        assertNull(slowmodeDao.take(id, limit = 2, now = start.plusMinutes(61)))
+        assertNotNull(slowmodeDao.take(id, limit = 2, now = start.plusMinutes(62)))
+        assertNull(slowmodeDao.take(id + 1, limit = 2, now = start), "the limit is per user")
+    }
+
+    @Test
+    fun `a limit of zero saved by an earlier version lets one request through`() = runBlocking {
+        configurationsDao.updateSlowmodeMaxUsageCount(0)
+        assertEquals(1, configurationsDao.slowmodeMaxUsageCount())
+        configurationsDao.updateSlowmodeMaxUsageCount(10)
+    }
+
+    @Test
+    fun `requests at once do not get over the slow mode`() = runBlocking {
+        val waits = (1..20).map { async { slowmodeDao.take(id, limit = 5) } }.awaitAll()
+        assertEquals(5, waits.count { it == null })
     }
 
     @Test
     fun `a setting is inserted and then updated`() = runBlocking {
-        assertTrue(configurationsDao.updateChatModel("model-a"))
-        assertTrue(configurationsDao.updateChatModel("model-b"))
+        configurationsDao.updateChatModel("model-a")
+        configurationsDao.updateChatModel("model-b")
         assertEquals("model-b", configurationsDao.chatModel())
+        assertEquals("model-b", ConfigurationsDao().chatModel(), "a new dao has nothing cached, it must read the same from the database")
     }
 
     @Test
@@ -62,7 +105,7 @@ class DaoTest {
         TransactionManager.defaultDatabase = database
 
         assertEquals(1, sudoersDao.list().count { it.userId == TestPostgres.CREATOR_ID })
-        assertTrue(commandsDao.isDisabled("imgen"))
+        assertTrue(CommandsDao().isDisabled("imgen"), "a new dao has nothing cached, the state must come from the database")
         assertTrue(commandsDao.changeState("imgen", false))
         assertFalse(commandsDao.isDisabled("imgen"))
         assertFalse(commandsDao.changeState("no-such-command", true))
@@ -85,7 +128,7 @@ class DaoTest {
     fun `the ban check follows bans and unbans`() = runBlocking {
         assertFalse(banlistDao.isBanned(id))
 
-        assertTrue(banlistDao.ban(user(id), "spam"))
+        assertTrue(banlistDao.ban(id, "spammer", "Spam", "spam"))
         assertTrue(banlistDao.isBanned(id))
         assertEquals("spam", banlistDao.reason(id))
 
@@ -110,7 +153,7 @@ class DaoTest {
 
     @Test
     fun `free text is cut to its column instead of failing the insert`() = runBlocking {
-        assertTrue(banlistDao.ban(user(id), "😀".repeat(300)))
+        assertTrue(banlistDao.ban(id, null, "Spam", "😀".repeat(300)))
         val reason = assertNotNull(banlistDao.reason(id))
         assertEquals(150, reason.codePointCount(0, reason.length))
 
@@ -120,7 +163,7 @@ class DaoTest {
 
     @Test
     fun `a timestamp reads back as the same instant in any time zone`() = runBlocking {
-        assertTrue(banlistDao.ban(user(id), null))
+        assertTrue(banlistDao.ban(id, null, "Tester", null))
 
         val bannedAt = banlistDao.list().first { it.userId == id }.bannedAt
         assertTrue(Duration.between(bannedAt, Instant.now()).abs() < Duration.ofMinutes(1))
@@ -133,7 +176,4 @@ class DaoTest {
             TimeZone.setDefault(default)
         }
     }
-
-    private fun user(id: Long): User =
-        User.builder().id(id).firstName("Tester").isBot(false).build()
 }

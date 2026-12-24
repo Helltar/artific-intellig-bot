@@ -1,12 +1,12 @@
 package com.helltar.aibot.command.admin.settings
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.database.dao.commandsDao
+import com.helltar.aibot.messages.BotMessages
 
-class CommandState(ctx: BotCommandContext, private val disable: Boolean = false) : BotCommand(ctx) {
+class CommandState(context: BotCommandContext, private val disable: Boolean = false) : BotCommand(context) {
 
     private companion object {
         const val ENABLED_SYMBOL = """🟢"""
@@ -15,7 +15,7 @@ class CommandState(ctx: BotCommandContext, private val disable: Boolean = false)
 
     override suspend fun run() {
         if (arguments.isEmpty()) {
-            replyToMessage(getCommandsStatusText())
+            reply(getCommandsStatusText())
             return
         }
 
@@ -23,7 +23,7 @@ class CommandState(ctx: BotCommandContext, private val disable: Boolean = false)
 
         if (!CommandNames.toggleableCommands.contains(commandName)) {
             val formattedCommands = CommandNames.toggleableCommands.joinToString { "<code>$it</code>" }
-            replyToMessage(BotMessages.Command.notAvailable(commandName, formattedCommands))
+            reply(BotMessages.Command.notAvailable(commandName, formattedCommands))
             return
         }
 
@@ -50,19 +50,19 @@ class CommandState(ctx: BotCommandContext, private val disable: Boolean = false)
 
     private suspend fun enable(commandName: String) {
         if (!commandsDao.isDisabled(commandName))
-            replyToMessage(BotMessages.Command.alreadyEnabled(commandName))
+            reply(BotMessages.Command.alreadyEnabled(commandName))
         else {
             commandsDao.changeState(commandName, false)
-            replyToMessage(BotMessages.Command.enabled(commandName))
+            reply(BotMessages.Command.enabled(commandName))
         }
     }
 
     private suspend fun disable(commandName: String) {
         if (commandsDao.isDisabled(commandName))
-            replyToMessage(BotMessages.Command.alreadyDisabled(commandName))
+            reply(BotMessages.Command.alreadyDisabled(commandName))
         else {
             commandsDao.changeState(commandName, true)
-            replyToMessage(BotMessages.Command.disabled(commandName))
+            reply(BotMessages.Command.disabled(commandName))
         }
     }
 }

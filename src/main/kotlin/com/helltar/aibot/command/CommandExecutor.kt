@@ -1,169 +1,161 @@
 package com.helltar.aibot.command
 
-import com.helltar.aibot.command.base.BotCommand
-import com.helltar.aibot.database.dao.banlistDao
-import com.helltar.aibot.database.dao.configurationsDao
-import com.helltar.aibot.database.dao.slowmodeDao
+import com.helltar.aibot.database.dao.*
 import com.helltar.aibot.messages.BotMessages
-import com.helltar.aibot.utils.DateTimeUtils.instantNow
+import com.helltar.aibot.telegram.authorName
+import com.helltar.aibot.telegram.authorUsername
+import com.helltar.aibot.telegram.isWrittenAsChannel
 import com.helltar.aibot.utils.StringUtils.singleLineTruncated
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
-import org.telegram.telegrambots.meta.api.objects.User
-import org.telegram.telegrambots.meta.api.objects.chat.Chat
-import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/** Runs the commands: checks who may run them, one run of a command per user at a time. */
 class CommandExecutor(private val creatorId: Long) {
 
     private companion object {
-        const val SLOW_MODE_TIMEOUT_HOURS = 1
-        const val CHAT_ACTION_INTERVAL_SECONDS = 4
-        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        val requestsMap = ConcurrentHashMap<String, Job>()
+        const val LOGGED_TEXT_LENGTH = 500
+        val CHAT_ACTION_INTERVAL = 4.seconds
+        val REFUSAL_INTERVAL = 1.minutes
         val log = KotlinLogging.logger {}
     }
 
-    fun execute(botCommand: BotCommand, options: CommandOptions) {
-        val user = botCommand.ctx.user()
-        val userId = user.id
-        val chat = botCommand.ctx.message().chat
-        val commandName = botCommand.commandName()
+    // [reason] tells the refusals apart, for a text that is different every time
+    private class Refusal(val text: String, val reason: String = text)
 
-        logCommandExecution(botCommand, user, chat, commandName)
+    private data class RefusalKey(val chatId: Long, val userId: Long, val reason: String)
 
-        val requestKey = "$commandName@$userId"
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val running = ConcurrentHashMap<String, Job>()
 
-        if (isRequestInProgress(requestKey, botCommand)) return
+    // a group takes 20 messages of a bot per minute, so one person must not use them up on the same refusal
+    private val refusalCooldown = Cooldown<RefusalKey>(REFUSAL_INTERVAL)
 
-        requestsMap[requestKey] =
-            scope.launch {
-                if (options.privateChatOnly && !chat.isUserChat) return@launch
+    fun execute(command: BotCommand, options: CommandOptions) {
+        if (options.privateChatOnly && !command.message.chat.isUserChat) return
 
-                try {
-                    val isCreator = userId == creatorId
-                    val isAdmin = botCommand.isAdmin()
+        logCommand(command)
 
-                    val shouldRunCommand =
-                        when {
-                            !options.checkRights -> true
-                            options.isCreatorCommand -> isCreator
-                            options.isAdminCommand -> isAdmin
-                            isCreator || isAdmin -> true
-                            else -> canExecuteCommand(botCommand)
-                        }
+        val key = "${command.commandName()}@${command.authorId}"
+        val job = scope.launch(start = CoroutineStart.LAZY) { runGuarded(command) { runIfAllowed(command, options) } }
 
-                    if (shouldRunCommand)
-                        runCommand(botCommand, options.isLongRunningCommand)
-                    else
-                        log.info { "command /$commandName not allowed for user $userId" }
-                } catch (e: Exception) {
-                    log.error(e) { "failed to execute command /$commandName for user $userId" }
-                } finally {
-                    requestsMap.remove(requestKey)
-                }
+        if (running.putIfAbsent(key, job) == null) {
+            job.invokeOnCompletion { running.remove(key, job) }
+            job.start()
+        } else {
+            job.cancel()
+
+            // the other commands take a moment, and whoever may not run them must not hear of them this way
+            if (options.isAi) scope.launch { runGuarded(command) { refuse(command, Refusal(BotMessages.Command.MANY_REQUEST)) } }
+        }
+    }
+
+    suspend fun awaitRunning(timeout: Duration) {
+        withTimeoutOrNull(timeout) { running.values.forEach { it.join() } } // not toList(): it fails on a map that changes meanwhile
+    }
+
+    private suspend fun runGuarded(command: BotCommand, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.error(e) { "failed to execute command /${command.commandName()} for user ${command.authorId}" }
+        }
+    }
+
+    private suspend fun runIfAllowed(command: BotCommand, options: CommandOptions) {
+        val isAdmin = command.authorId == creatorId || sudoersDao.isAdmin(command.authorId)
+
+        val hasAccess =
+            when (options.access) {
+                Access.ANYONE, Access.MEMBER -> true
+                Access.ADMIN -> isAdmin
+                Access.OWNER -> command.authorId == creatorId
             }
-    }
 
-    private fun logCommandExecution(botCommand: BotCommand, user: User, chat: Chat, commandName: String) {
-        val chatInfo = chat.title?.let { "${chat.id} '$it'" } ?: chat.id.toString()
-        val userInfo = listOfNotNull(user.id, user.userName?.let { "@$it" }, user.firstName).joinToString(" ")
-        val text = botCommand.ctx.message().text.orEmpty().singleLineTruncated(500)
-        log.info { "/$commandName | chat: $chatInfo | user: $userInfo | text: $text" }
-    }
-
-    private fun isRequestInProgress(requestKey: String, botCommand: BotCommand) =
-        if (requestsMap.containsKey(requestKey) && requestsMap[requestKey]?.isCompleted == false) {
-            botCommand.replyToMessage(BotMessages.Command.MANY_REQUEST)
-            true
-        } else
-            false
-
-    private suspend fun canExecuteCommand(botCommand: BotCommand): Boolean {
-        val userId = botCommand.ctx.user().id
-
-        if (botCommand.isUserBanned(userId)) {
-            val reason = banlistDao.reason(userId) ?: """🤷‍♂️"""
-            botCommand.replyToMessage(BotMessages.Moderation.banAndReason(reason))
-            return false
-        }
-
-        if (!botCommand.isChatInAllowlist()) {
-            botCommand.replyToMessage(BotMessages.Command.NOT_SUPPORTED_IN_CHAT)
-            return false
-        }
-
-        val commandName = botCommand.commandName()
-
-        if (botCommand.isCommandDisabled(commandName)) {
-            botCommand.replyToMessage(BotMessages.Command.TEMPORARILY_DISABLED)
-            return false
-        }
-
-        return passesSlowmode(botCommand)
-    }
-
-    private suspend fun passesSlowmode(botCommand: BotCommand): Boolean {
-        if (botCommand.commandName() in CommandNames.toggleableCommands) {
-            val slowmodeRemainingSeconds = getSlowmodeRemainingSeconds(botCommand.ctx.user().id)
-
-            if (slowmodeRemainingSeconds > 0) {
-                botCommand.replyToMessage(BotMessages.Slowmode.pleaseWait(slowmodeRemainingSeconds))
-                return false
-            }
-        }
-
-        return true
-    }
-
-    private suspend fun runCommand(botCommand: BotCommand, isLongRunningCommand: Boolean) {
-        if (!isLongRunningCommand) {
-            botCommand.run()
+        // no answer: a member of a group does not have to know about these commands
+        if (!hasAccess) {
+            log.info { "command /${command.commandName()} not allowed for user ${command.authorId}" }
             return
         }
 
-        val chatActionJob =
+        val isChecked = options.access == Access.MEMBER && !isAdmin
+
+        // the slow mode goes last, so only a request that is about to be paid for counts
+        val refusal =
+            (if (isChecked) memberRefusal(command, options) else null)
+                ?: command.inputProblem()?.let { Refusal(it) }
+                ?: (if (isChecked && options.isAi) slowmodeRefusal(command) else null)
+
+        when {
+            refusal != null -> refuse(command, refusal)
+            options.isAi -> runShowingChatAction(command)
+            else -> command.run()
+        }
+    }
+
+    private suspend fun memberRefusal(command: BotCommand, options: CommandOptions): Refusal? =
+        when {
+            // a channel is a second identity: a ban or a used up limit would end with switching to it
+            command.message.isWrittenAsChannel ->
+                Refusal(BotMessages.Command.WRITTEN_AS_CHANNEL)
+
+            banlistDao.isBanned(command.authorId) ->
+                Refusal(BotMessages.Moderation.banned(banlistDao.reason(command.authorId)))
+
+            !chatAllowlistDao.contains(command.message.chatId) ->
+                Refusal(BotMessages.Command.NOT_SUPPORTED_IN_CHAT)
+
+            options.isAi && commandsDao.isDisabled(command.commandName()) ->
+                Refusal(BotMessages.Command.TEMPORARILY_DISABLED)
+
+            else -> null
+        }
+
+    private suspend fun slowmodeRefusal(command: BotCommand): Refusal? =
+        slowmodeDao.take(command.authorId, configurationsDao.slowmodeMaxUsageCount())
+            ?.let { wait -> Refusal(BotMessages.Slowmode.pleaseWait(wait), reason = "slow mode") }
+
+    private suspend fun refuse(command: BotCommand, refusal: Refusal) {
+        if (refusalCooldown.tryPass(RefusalKey(command.message.chatId, command.authorId, refusal.reason)))
+            command.reply(refusal.text)
+    }
+
+    private suspend fun runShowingChatAction(command: BotCommand) {
+        // in the scope of the executor: a child would keep the command running until its last request is answered
+        val chatAction =
             scope.launch {
                 while (isActive) {
-                    runCatching { botCommand.sendChatAction() }
-                        .onFailure { log.error(it) { "failed to send chat action" } }
+                    try {
+                        command.sendChatAction()
+                    } catch (e: Exception) {
+                        log.warn { "failed to send chat action: ${e.message}" }
+                    }
 
-                    delay(CHAT_ACTION_INTERVAL_SECONDS.seconds)
+                    delay(CHAT_ACTION_INTERVAL)
                 }
             }
 
         try {
-            botCommand.run()
+            command.run()
         } finally {
-            chatActionJob.cancel()
+            chatAction.cancel()
         }
     }
 
-    private suspend fun getSlowmodeRemainingSeconds(userId: Long): Long {
-        val userSlowmodeStatus = slowmodeDao.slowmodeStatus(userId)
+    private fun logCommand(command: BotCommand) {
+        val message = command.message
+        val chat = message.chat
+        val chatInfo = chat.title?.let { "${chat.id} '$it'" } ?: chat.id.toString()
+        val userInfo = listOfNotNull(command.authorId, message.authorUsername?.let { "@$it" }, message.authorName).joinToString(" ")
 
-        if (userSlowmodeStatus == null) {
-            slowmodeDao.registerUser(userId)
-            return 0
-        }
+        log.info { "/${command.commandName()} | chat: $chatInfo | user: $userInfo | ${message.text.orEmpty().length} characters" }
 
-        val lastUsage = userSlowmodeStatus.lastUsage
-        val timeElapsed = Duration.between(lastUsage, instantNow())
-
-        if (timeElapsed.toHours() >= SLOW_MODE_TIMEOUT_HOURS) {
-            slowmodeDao.resetUsageCount(userId)
-            return 0
-        }
-
-        val slowmodeMaxUsageCount = configurationsDao.slowmodeMaxUsageCount()
-
-        if (userSlowmodeStatus.usageCount >= slowmodeMaxUsageCount)
-            return SLOW_MODE_TIMEOUT_HOURS.hours.inWholeSeconds - timeElapsed.seconds
-
-        slowmodeDao.incrementUsageCount(userId)
-
-        return 0
+        // what people write to the bot stays out of the log unless somebody turns it on
+        log.debug { "/${command.commandName()} | text: ${message.text.orEmpty().singleLineTruncated(LOGGED_TEXT_LENGTH)}" }
     }
 }

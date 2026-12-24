@@ -10,7 +10,6 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.telegram.telegrambots.meta.api.objects.User
 
 class BanlistDao {
 
@@ -18,17 +17,17 @@ class BanlistDao {
     private val bannedIds = CachedSet { dbTransaction { BannedUsersTable.select(BannedUsersTable.userId).map { it[BannedUsersTable.userId] } } }
 
     // the row exists after an insert or an ignored duplicate alike, so the cache follows either way
-    suspend fun ban(user: User, reason: String?): Boolean =
+    suspend fun ban(userId: Long, username: String?, firstName: String, reason: String?): Boolean =
         dbTransaction {
             BannedUsersTable
                 .insertIgnore {
-                    it[userId] = user.id
-                    it[username] = user.userName?.let(username::fit)
-                    it[firstName] = firstName.fit(user.firstName)
+                    it[this.userId] = userId
+                    it[this.username] = username?.let(this.username::fit)
+                    it[this.firstName] = this.firstName.fit(firstName)
                     it[this.reason] = reason?.let(this.reason::fit)
                 }
                 .insertedCount > 0
-        }.also { bannedIds.add(user.id) }
+        }.also { bannedIds.add(userId) }
 
     suspend fun unban(userId: Long): Boolean =
         dbTransaction {

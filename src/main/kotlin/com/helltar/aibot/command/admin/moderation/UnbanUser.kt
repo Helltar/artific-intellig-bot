@@ -1,22 +1,24 @@
 package com.helltar.aibot.command.admin.moderation
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.database.dao.banlistDao
+import com.helltar.aibot.messages.BotMessages
+import com.helltar.aibot.telegram.authorId
 
-class UnbanUser(ctx: BotCommandContext) : BotCommand(ctx) {
+class UnbanUser(context: BotCommandContext) : BotCommand(context) {
+
+    private val targetId = if (arguments.isEmpty()) repliedMessage?.authorId else arguments[0].toLongOrNull()
+
+    override fun inputProblem() =
+        if (targetId == null) BotMessages.Usage.unban() else null
 
     override suspend fun run() {
-        val userId = if (arguments.isNotEmpty()) arguments[0].toLongOrNull() else ctx.message().replyToMessage?.from?.id
-
-        userId?.let {
-            if (banlistDao.unban(it))
-                replyToMessage(BotMessages.Moderation.USER_UNBANNED)
-            else
-                replyToMessage(BotMessages.Moderation.USER_NOT_BANNED)
-        }
+        if (banlistDao.unban(targetId!!))
+            reply(BotMessages.Moderation.USER_UNBANNED)
+        else
+            reply(BotMessages.Moderation.USER_NOT_BANNED)
     }
 
     override fun commandName() =

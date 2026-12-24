@@ -7,11 +7,13 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.Database as ExposedDatabase
 
 object Database {
@@ -22,6 +24,8 @@ object Database {
 
     // how long a command waits for a connection when the database is unreachable
     private const val CONNECTION_TIMEOUT_MILLIS = 10_000L
+
+    private var pool: HikariDataSource? = null
 
     fun init(config: BotConfig, toggleableCommands: List<String>) {
         val url = "jdbc:postgresql://${config.postgresqlHost}:${config.postgresqlPort}/${config.databaseName}"
@@ -42,6 +46,7 @@ object Database {
                 }
             )
 
+        this.pool = pool
         val database = ExposedDatabase.connect(pool)
 
         // the migrations and their versions are committed together, by the first `SchemaUtils.create` after them:
@@ -49,11 +54,16 @@ object Database {
         transaction(database) {
             migrate()
             createTables()
+            adoptMessagesWithoutChat()
             createSudoUser(creatorId)
             initializeCommands(toggleableCommands)
         }
 
         return database
+    }
+
+    fun close() {
+        pool?.close()
     }
 
     suspend fun <T> dbTransaction(block: JdbcTransaction.() -> T): T =
@@ -66,6 +76,11 @@ object Database {
             AdminsTable, AllowedChatsTable, BannedUsersTable, ChatMessagesTable,
             CommandStatesTable, SettingsTable, SlowmodeUsageTable
         )
+    }
+
+    // written by a 1.2.0 the owner went back to for a while; to the private chat, like the older ones in the migration
+    private fun adoptMessagesWithoutChat() {
+        ChatMessagesTable.update({ ChatMessagesTable.chatId eq 0L }) { it[chatId] = userId }
     }
 
     private fun createSudoUser(creatorId: Long) {

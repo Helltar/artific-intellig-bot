@@ -1,24 +1,27 @@
 package com.helltar.aibot.command.admin.sudoers
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.command.CommandNames
 import com.helltar.aibot.database.dao.sudoersDao
+import com.helltar.aibot.messages.BotMessages
 
-class RemoveAdmin(ctx: BotCommandContext) : BotCommand(ctx) {
+class RemoveAdmin(context: BotCommandContext) : BotCommand(context) {
+
+    private val userId = arguments.firstOrNull()?.toLongOrNull()
+
+    override fun inputProblem() =
+        if (userId == null) BotMessages.Usage.removeAdmin() else null
 
     override suspend fun run() {
-        val userId = if (arguments.isNotEmpty()) arguments[0].toLongOrNull() else return
+        val text =
+            when {
+                isCreator(userId!!) -> BotMessages.Admins.CREATOR_CANNOT_BE_REMOVED
+                sudoersDao.remove(userId) -> BotMessages.Admins.REMOVED
+                else -> BotMessages.Admins.NOT_EXISTS
+            }
 
-        userId?.let {
-            if (isCreator(it)) return
-
-            if (sudoersDao.remove(it))
-                replyToMessage(BotMessages.Admins.REMOVED)
-            else
-                replyToMessage(BotMessages.Admins.NOT_EXISTS)
-        }
+        reply(text)
     }
 
     override fun commandName() =

@@ -1,21 +1,21 @@
 package com.helltar.aibot.command.admin.allowlist
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.database.dao.chatAllowlistDao
+import com.helltar.aibot.messages.BotMessages
+import com.helltar.aibot.telegram.asHtmlText
 
-class ChatAllowlist(ctx: BotCommandContext) : BotCommand(ctx) {
+class ChatAllowlist(context: BotCommandContext) : BotCommand(context) {
 
     override suspend fun run() {
-        val text =
+        val list =
             chatAllowlistDao.list().joinToString("\n") {
-                val title = it.title?.let { title -> "<i>($title)</i>" } ?: "null"
-                "<code>${it.chatId}</code> $title <i>(${it.createdAt})</i>"
+                listOfNotNull("<code>${it.chatId}</code>", it.title?.asHtmlText(), "<i>(${it.createdAt})</i>").joinToString(" ")
             }
 
-        replyToMessage(text.ifEmpty { BotMessages.Ui.LIST_IS_EMPTY })
+        reply(list.ifEmpty { BotMessages.Ui.LIST_IS_EMPTY })
     }
 
     override fun commandName() =

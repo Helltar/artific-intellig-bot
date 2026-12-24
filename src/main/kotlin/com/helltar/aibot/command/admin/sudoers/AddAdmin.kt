@@ -1,24 +1,23 @@
 package com.helltar.aibot.command.admin.sudoers
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.database.dao.sudoersDao
+import com.helltar.aibot.messages.BotMessages
 
-class AddAdmin(ctx: BotCommandContext) : BotCommand(ctx) {
+class AddAdmin(context: BotCommandContext) : BotCommand(context) {
+
+    private val userId = arguments.firstOrNull()?.toLongOrNull()
+
+    override fun inputProblem() =
+        if (userId == null) BotMessages.Usage.addAdmin() else null
 
     override suspend fun run() {
-        val userId = if (arguments.isNotEmpty()) arguments[0].toLongOrNull() else return
-
-        userId?.let {
-            val username = if (arguments.size >= 2) arguments[1] else null
-
-            if (sudoersDao.add(it, username))
-                replyToMessage(BotMessages.Admins.ADDED)
-            else
-                replyToMessage(BotMessages.Admins.EXISTS)
-        }
+        if (sudoersDao.add(userId!!, username = arguments.getOrNull(1)))
+            reply(BotMessages.Admins.ADDED)
+        else
+            reply(BotMessages.Admins.EXISTS)
     }
 
     override fun commandName() =

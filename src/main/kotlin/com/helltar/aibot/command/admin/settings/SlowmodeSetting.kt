@@ -1,26 +1,26 @@
 package com.helltar.aibot.command.admin.settings
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.database.dao.configurationsDao
+import com.helltar.aibot.messages.BotMessages
 
-class SlowmodeSetting(ctx: BotCommandContext) : BotCommand(ctx) {
+class SlowmodeSetting(context: BotCommandContext) : BotCommand(context) {
 
     override suspend fun run() {
-        if (arguments.isEmpty() || arguments[0].toIntOrNull() == null) {
-            val maxUsageCount = configurationsDao.slowmodeMaxUsageCount()
-            replyToMessage(BotMessages.Usage.slowmode(maxUsageCount))
-            return
-        }
+        val limit = arguments.firstOrNull()?.toIntOrNull()?.takeIf { it >= 1 }
 
-        arguments[0].toIntOrNull()?.let { newMax ->
-            if (configurationsDao.updateSlowmodeMaxUsageCount(newMax))
-                replyToMessage(BotMessages.Slowmode.updated(newMax))
-            else
-                replyToMessage(BotMessages.Slowmode.CHANGE_FAIL)
-        }
+        val text =
+            when {
+                limit == null -> BotMessages.Usage.slowmode(configurationsDao.slowmodeMaxUsageCount())
+                else -> {
+                    configurationsDao.updateSlowmodeMaxUsageCount(limit)
+                    BotMessages.Slowmode.updated(limit)
+                }
+            }
+
+        reply(text)
     }
 
     override fun commandName() =

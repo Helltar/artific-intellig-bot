@@ -4,6 +4,8 @@ import java.util.*
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertTrue
 
 class MigrationTest {
 
@@ -35,7 +37,7 @@ class MigrationTest {
         initBot("new_db")
 
         assertEquals(TABLES, tables("new_db"))
-        assertEquals("1", psql("new_db", "SELECT string_agg(version::text, ',') FROM schema_version"))
+        assertEquals("2", psql("new_db", "SELECT string_agg(version::text, ',') FROM schema_version"))
     }
 
     @Test
@@ -64,8 +66,39 @@ class MigrationTest {
         initBot("twice_db")
         initBot("twice_db")
 
-        assertEquals("1", psql("twice_db", "SELECT string_agg(version::text, ',') FROM schema_version"))
+        assertEquals("1,2", psql("twice_db", "SELECT string_agg(version::text, ',' ORDER BY version) FROM schema_version"))
         assertEquals("2", psql("twice_db", "SELECT count(*) FROM chat_messages"))
+    }
+
+    @Test
+    fun `a database of 1_2_0 gets a history per chat, the old messages go to the private chat`() = with(TestPostgres.current) {
+        createDatabase("v120_db")
+        psqlFile("v120_db", "schema-1.2.0.sql")
+        psql("v120_db", "INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (42, 'user', 'hello', now())")
+
+        initBot("v120_db")
+        createDatabase("v120_new_db")
+        initBot("v120_new_db")
+
+        assertEquals(schema("v120_new_db"), schema("v120_db"))
+        assertEquals("42", psql("v120_db", "SELECT chat_id FROM chat_messages WHERE content = 'hello'"))
+
+        // what an image rolled back to 1.2.0 does
+        psql("v120_db", "INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (42, 'user', 'rolled back', now())")
+
+        initBot("v120_db")
+        assertEquals("0", psql("v120_db", "SELECT count(*) FROM chat_messages WHERE chat_id <> 42"), "nobody could read or delete a message without a chat")
+    }
+
+    @Test
+    fun `a database from before the chat history is refused instead of being taken for a new one`() = with(TestPostgres.current) {
+        createDatabase("ancient_db")
+        psql("ancient_db", "CREATE TABLE sudoers (user_id bigint PRIMARY KEY)")
+
+        val error = assertFails { initBot("ancient_db") }
+        assertTrue(generateSequence(error) { it.cause }.any { "0.9.96" in it.message.orEmpty() }, "the error must say what to do: $error")
+        assertEquals("0", psql("ancient_db", "SELECT count(*) FROM schema_version"), "the next start must not take it for a current one")
+        assertFails { initBot("ancient_db") }
     }
 
     private fun migrateAndCompare(postgres: TestPostgres, zoneId: String) = with(postgres) { withZone(zoneId) { migrateAndCheck(zoneId) } }
@@ -95,6 +128,7 @@ class MigrationTest {
         assertEquals("t", psql(old, "SELECT is_disabled FROM command_states WHERE command_name = 'imgen'"), "startup must not reset a disabled command")
         assertEquals("gpt-test", psql(old, "SELECT value FROM settings WHERE key = 'chat_model'"))
         assertEquals("1", psql(old, "SELECT count(*) FROM admins WHERE user_id = ${TestPostgres.CREATOR_ID}"))
+        assertEquals("42", psql(old, "SELECT DISTINCT chat_id FROM chat_messages"))
         assertEquals("group", psql(old, "SELECT title FROM allowed_chats WHERE chat_id = -100"))
 
         // the sequence carries on from the old ids

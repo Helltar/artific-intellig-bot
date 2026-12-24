@@ -24,35 +24,35 @@ class ConfigurationsDao {
     private val cache = ConcurrentHashMap<String, String>()
 
     suspend fun slowmodeMaxUsageCount(): Int =
-        getCached(KEY_SLOWMODE_MAX_USAGE_COUNT)?.toIntOrNull() ?: 10
+        getCached(KEY_SLOWMODE_MAX_USAGE_COUNT)?.toIntOrNull()?.coerceAtLeast(1) ?: 10 // up to 1.2.0 a zero could be saved
 
-    suspend fun updateSlowmodeMaxUsageCount(newMax: Int): Boolean =
+    suspend fun updateSlowmodeMaxUsageCount(newMax: Int) =
         setAndCache(KEY_SLOWMODE_MAX_USAGE_COUNT, newMax)
 
     suspend fun chatModel(): String =
         getCached(KEY_CHAT_MODEL) ?: DEFAULT_CHAT_MODEL
 
-    suspend fun updateChatModel(model: String): Boolean =
+    suspend fun updateChatModel(model: String) =
         setAndCache(KEY_CHAT_MODEL, model)
 
     suspend fun imageGenModel(): String =
         getCached(KEY_IMAGE_GEN_MODEL) ?: DEFAULT_IMAGE_GEN_MODEL
 
-    suspend fun updateImageGenModel(model: String): Boolean =
+    suspend fun updateImageGenModel(model: String) =
         setAndCache(KEY_IMAGE_GEN_MODEL, model)
 
     // ReasoningEffort.MODEL_DEFAULT leaves it to the model
     suspend fun reasoningEffort(): String =
         getCached(KEY_REASONING_EFFORT) ?: DEFAULT_REASONING_EFFORT
 
-    suspend fun updateReasoningEffort(effort: String): Boolean =
+    suspend fun updateReasoningEffort(effort: String) =
         setAndCache(KEY_REASONING_EFFORT, effort)
 
     private suspend fun getCached(key: String): String? =
         when (val cached = cache[key]) {
             null -> {
                 val value = getConfigValue(key)
-                cache[key] = value ?: NULL_MARKER
+                cache.putIfAbsent(key, value ?: NULL_MARKER) // a value set in the meantime is newer
                 value
             }
 
@@ -60,8 +60,10 @@ class ConfigurationsDao {
             else -> cached
         }
 
-    private suspend fun setAndCache(key: String, value: Any): Boolean =
-        setConfiguration(key, value.toString()).also { if (it) cache[key] = value.toString() }
+    private suspend fun setAndCache(key: String, value: Any) {
+        setConfiguration(key, value.toString())
+        cache[key] = value.toString()
+    }
 
     private suspend fun getConfigValue(key: String): String? = dbTransaction {
         SettingsTable
@@ -72,14 +74,14 @@ class ConfigurationsDao {
     }
 
     // one statement for both cases: insert ... on conflict (key) do update, keeping the created_at of the first insert
-    private suspend fun setConfiguration(key: String, value: String): Boolean = dbTransaction {
-        SettingsTable
-            .upsert(onUpdateExclude = listOf(SettingsTable.createdAt)) {
+    private suspend fun setConfiguration(key: String, value: String) {
+        dbTransaction {
+            SettingsTable.upsert(onUpdateExclude = listOf(SettingsTable.createdAt)) {
                 it[this.key] = key
                 it[this.value] = value
                 it[updatedAt] = utcNow()
             }
-            .insertedCount > 0
+        }
     }
 }
 

@@ -1,14 +1,22 @@
 package com.helltar.aibot.messages
 
+import com.helltar.aibot.command.CommandNames.Admin.CMD_BAN_USER
+import com.helltar.aibot.command.CommandNames.Admin.CMD_RM_ADMIN
+import com.helltar.aibot.command.CommandNames.Admin.CMD_RM_CHAT
+import com.helltar.aibot.command.CommandNames.Admin.CMD_UNBAN_USER
+import com.helltar.aibot.command.CommandNames.Creator.CMD_ADD_ADMIN
+import com.helltar.aibot.command.CommandNames.Creator.CMD_ADD_CHAT
 import com.helltar.aibot.command.CommandNames.Creator.CMD_SLOWMODE
 import com.helltar.aibot.command.CommandNames.Creator.CMD_UPDATE_CHAT_MODEL
 import com.helltar.aibot.command.CommandNames.Creator.CMD_UPDATE_IMAGE_GEN_MODEL
 import com.helltar.aibot.command.CommandNames.Creator.CMD_UPDATE_REASONING_EFFORT
 import com.helltar.aibot.command.CommandNames.User.CMD_CHAT
-import com.helltar.aibot.command.CommandNames.User.CMD_CHAT_CTX_REMOVE
 import com.helltar.aibot.command.CommandNames.User.CMD_IMAGE_GEN
 import com.helltar.aibot.openai.ApiConfig.ReasoningEffort
+import com.helltar.aibot.telegram.asHtmlText
+import java.time.Duration
 
+/** The texts of the bot, telegram html. What comes from outside, a name or a reason, is escaped here. */
 object BotMessages {
 
     object General {
@@ -33,6 +41,7 @@ object BotMessages {
         const val NOT_SUPPORTED_IN_CHAT = "This command is not available in this chat 🙈"
         const val TEMPORARILY_DISABLED = "This command is temporarily disabled 👀"
         const val MANY_REQUEST = "Please wait for your previous request to finish 😊"
+        const val WRITTEN_AS_CHANNEL = "Please write from your own account, not as a channel 🙂"
         const val ADMIN_ONLY = "Only admins can use this command ✋"
         const val CREATOR_CONTEXT_CANNOT_BE_VIEWED = "You can't view the creator's context ✋"
         const val CREATOR_CONTEXT_CANNOT_BE_DELETED = "You can't delete the creator's context ✋"
@@ -50,7 +59,7 @@ object BotMessages {
             "✅ Enabled command <b>$commandName</b>"
 
         fun notAvailable(commandName: String, availableCommands: String) =
-            "Command <b>$commandName</b> is not available. Available commands: $availableCommands"
+            "Command <b>${commandName.asHtmlText()}</b> is not available. Available commands: $availableCommands"
 
         fun manyCharacters(maxCharacters: Int) =
             "Max <b>$maxCharacters</b> characters 👀"
@@ -63,17 +72,15 @@ object BotMessages {
         const val HELLO = "👋 Send <code>/$CMD_CHAT your text</code> or reply to one of my messages to continue the conversation"
         const val MESSAGE_TEXT_NOT_FOUND = "That message has no text 🤔"
 
-        fun savedToFile(subject: String) =
-            "Telegram could not send the $subject, so I saved it as a file. Try /$CMD_CHAT_CTX_REMOVE if this keeps happening ☺️"
+        // the name is of somebody else, when an admin looks after the context of a user
+        fun contextEmpty(userName: String?) =
+            CONTEXT_EMPTY + nameSuffix(userName)
 
-        fun contextEmpty(userSuffix: String) =
-            CONTEXT_EMPTY + userSuffix
+        fun contextRemoved(userName: String?) =
+            CONTEXT_REMOVED + nameSuffix(userName)
 
-        fun contextRemoved(userSuffix: String) =
-            CONTEXT_REMOVED + userSuffix
-
-        fun imageMustBeLessThan(maxBytes: Int) =
-            "The image must be smaller than ${maxBytes / 1024 / 1024} MB 😥"
+        private fun nameSuffix(userName: String?) =
+            userName?.let { " (<b>${it.asHtmlText()}</b>)" }.orEmpty()
     }
 
     object Moderation {
@@ -82,8 +89,10 @@ object BotMessages {
         const val USER_NOT_BANNED = "✅ This user is not banned"
         const val USER_UNBANNED = "✅ User unbanned"
 
-        fun banAndReason(reason: String) =
-            "❌ You are banned. Reason: <b>$reason</b>"
+        const val ADMIN_CANNOT_BE_BANNED = "✋ An admin can't be banned"
+
+        fun banned(reason: String?) =
+            "❌ You are banned. Reason: <b>${reason?.asHtmlText() ?: "🤷‍♂️"}</b>"
     }
 
     object Admins {
@@ -91,6 +100,7 @@ object BotMessages {
         const val EXISTS = "✅ Admin already exists"
         const val REMOVED = "✅ Admin removed"
         const val NOT_EXISTS = "❌ Admin not found"
+        const val CREATOR_CANNOT_BE_REMOVED = "✋ The owner can't be removed"
     }
 
     object Allowlist {
@@ -101,20 +111,18 @@ object BotMessages {
     }
 
     object Slowmode {
-        const val CHANGE_FAIL = "❌ Could not update slow mode"
-
-        fun pleaseWait(seconds: Long) =
-            "✋ Slow mode is active. Try again in <b>$seconds</b> seconds"
+        fun pleaseWait(wait: Duration) =
+            if (wait.toMinutes() > 0)
+                "✋ Slow mode is active. Try again in <b>${wait.toMinutes()}</b> min"
+            else
+                "✋ Slow mode is active. Try again in <b>${wait.toSeconds() + 1}</b> seconds"
 
         fun updated(requestsPerHour: Int) =
             "✅ Slow mode is now <b>$requestsPerHour</b> requests per hour per user"
     }
 
     object Models {
-        const val CHAT_FAIL_UPDATE = "⚠️ Could not update the chat model"
-        const val IMAGES_FAIL_UPDATE = "⚠️ Could not update the image generation model"
-        const val BAD_MODEL_NAME_LENGTH = "❌ Model name is too short"
-        const val REASONING_EFFORT_FAIL_UPDATE = "⚠️ Could not update the reasoning effort"
+        const val BAD_MODEL_NAME = "❌ This does not look like a model name"
         const val BAD_REASONING_EFFORT = "❌ Unknown reasoning effort"
 
         fun chatSuccessUpdate(modelName: String) =
@@ -132,6 +140,13 @@ object BotMessages {
     }
 
     object Usage {
+        fun ban() = "ℹ️ Reply to a message of the user with <code>/$CMD_BAN_USER</code> &lt;reason&gt;"
+        fun unban() = "ℹ️ Reply to a message of the user with <code>/$CMD_UNBAN_USER</code>, or use <code>/$CMD_UNBAN_USER</code> &lt;user-id&gt;"
+        fun addAdmin() = "ℹ️ Usage: <code>/$CMD_ADD_ADMIN</code> &lt;user-id&gt; &lt;username&gt;"
+        fun removeAdmin() = "ℹ️ Usage: <code>/$CMD_RM_ADMIN</code> &lt;user-id&gt;"
+        fun addChat() = "ℹ️ Use <code>/$CMD_ADD_CHAT</code> in the chat, or <code>/$CMD_ADD_CHAT</code> &lt;chat-id&gt; &lt;title&gt;"
+        fun removeChat() = "ℹ️ Use <code>/$CMD_RM_CHAT</code> in the chat, or <code>/$CMD_RM_CHAT</code> &lt;chat-id&gt;"
+
         fun updateChatModel(currentModel: String) = """
             ℹ️ Current chat model: <b>$currentModel</b>
             
@@ -158,7 +173,7 @@ object BotMessages {
         fun slowmode(maxUsageCount: Int) = """
             ℹ️ Current slow mode: <b>$maxUsageCount</b> requests per hour per user.
             
-            To change it, use:
+            To change it, use a number from 1 up:
             <code>/$CMD_SLOWMODE</code> 15
         """.trimIndent()
 

@@ -7,32 +7,11 @@ import com.annimon.tgbotsmodule.commands.SimpleCommand
 import com.annimon.tgbotsmodule.commands.authority.SimpleAuthority
 import com.annimon.tgbotsmodule.commands.context.MessageContext
 import com.helltar.aibot.BotServices
-import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.command.CommandExecutor
-import com.helltar.aibot.command.CommandNames.Admin.CMD_ADMIN_LIST
-import com.helltar.aibot.command.CommandNames.Admin.CMD_BAN_LIST
-import com.helltar.aibot.command.CommandNames.Admin.CMD_BAN_USER
-import com.helltar.aibot.command.CommandNames.Admin.CMD_CHAT_ALLOW_LIST
-import com.helltar.aibot.command.CommandNames.Admin.CMD_DISABLE
-import com.helltar.aibot.command.CommandNames.Admin.CMD_ENABLE
-import com.helltar.aibot.command.CommandNames.Admin.CMD_RM_ADMIN
-import com.helltar.aibot.command.CommandNames.Admin.CMD_RM_CHAT
-import com.helltar.aibot.command.CommandNames.Admin.CMD_UNBAN_USER
-import com.helltar.aibot.command.CommandNames.Creator.CMD_ADD_ADMIN
-import com.helltar.aibot.command.CommandNames.Creator.CMD_ADD_CHAT
-import com.helltar.aibot.command.CommandNames.Creator.CMD_SLOWMODE
-import com.helltar.aibot.command.CommandNames.Creator.CMD_UPDATE_CHAT_MODEL
-import com.helltar.aibot.command.CommandNames.Creator.CMD_UPDATE_IMAGE_GEN_MODEL
-import com.helltar.aibot.command.CommandNames.Creator.CMD_UPDATE_REASONING_EFFORT
-import com.helltar.aibot.command.CommandNames.General.CMD_ABOUT
-import com.helltar.aibot.command.CommandNames.General.CMD_MYID
-import com.helltar.aibot.command.CommandNames.General.CMD_START
-import com.helltar.aibot.command.CommandNames.User.CMD_CHAT
-import com.helltar.aibot.command.CommandNames.User.CMD_CHATCTX
-import com.helltar.aibot.command.CommandNames.User.CMD_CHAT_CTX_REMOVE
-import com.helltar.aibot.command.CommandNames.User.CMD_IMAGE_GEN
-import com.helltar.aibot.command.CommandOptions
-import com.helltar.aibot.command.base.BotCommand
+import com.helltar.aibot.command.*
+import com.helltar.aibot.command.CommandNames.Admin
+import com.helltar.aibot.command.CommandNames.Creator
+import com.helltar.aibot.command.CommandNames.General
+import com.helltar.aibot.command.CommandNames.User
 import com.helltar.aibot.command.admin.allowlist.AddChat
 import com.helltar.aibot.command.admin.allowlist.ChatAllowlist
 import com.helltar.aibot.command.admin.allowlist.RemoveChat
@@ -50,116 +29,112 @@ import com.helltar.aibot.command.general.About
 import com.helltar.aibot.command.general.MyId
 import com.helltar.aibot.command.general.Start
 import com.helltar.aibot.command.media.ImageGen
-import com.helltar.aibot.exceptions.TelegramFormattingException
+import com.helltar.aibot.telegram.isWrittenBy
+import com.helltar.aibot.telegram.repliedMessage
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod
 import org.telegram.telegrambots.meta.api.objects.EntityType
 import org.telegram.telegrambots.meta.api.objects.Update
 import org.telegram.telegrambots.meta.api.objects.message.Message
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException
+import kotlin.time.Duration
 
-class ArtificIntelligBotHandler(private val services: BotServices) : BotHandler(BotModuleOptions.createDefault(services.config.telegramBotToken)) {
+// open for the tests, which stand in for the bot api by overriding its calls
+open class ArtificIntelligBotHandler(private val services: BotServices) : BotHandler(BotModuleOptions.createDefault(services.config.telegramBotToken)) {
 
-    private val botConfig = services.config
-
-    private val authority = SimpleAuthority(botConfig.creatorId)
-    private val registry = CommandRegistry(botConfig.telegramBotUsername, authority)
-    private val commandExecutor = CommandExecutor(botConfig.creatorId)
-
-    private typealias CommandFactory = (BotCommandContext) -> BotCommand
-
-    init {
-        registerSimpleCommand(CMD_START, ::Start)
-        registerSimpleCommand(CMD_MYID, ::MyId)
-        registerSimpleCommand(CMD_ABOUT, ::About)
-        registerSimpleCommand(CMD_CHATCTX, ::ChatCtx, checkRights = true)
-        registerSimpleCommand(CMD_CHAT_CTX_REMOVE, ::ChatCtxRemove, checkRights = true)
-
-        registerLongRunningCommand(CMD_CHAT, ::Chat)
-        registerLongRunningCommand(CMD_IMAGE_GEN, ::ImageGen)
-
-        registerAdminCommand(CMD_ENABLE, ::CommandState)
-        registerAdminCommand(CMD_DISABLE, { CommandState(it, disable = true) })
-        registerAdminCommand(CMD_BAN_LIST, ::Banlist)
-        registerAdminCommand(CMD_BAN_USER, ::BanUser)
-        registerAdminCommand(CMD_UNBAN_USER, ::UnbanUser)
-        registerAdminCommand(CMD_RM_ADMIN, ::RemoveAdmin)
-        registerAdminCommand(CMD_RM_CHAT, ::RemoveChat)
-        registerAdminCommand(CMD_ADMIN_LIST, ::AdminList, privateChatOnly = true)
-        registerAdminCommand(CMD_CHAT_ALLOW_LIST, ::ChatAllowlist, privateChatOnly = true)
-
-        registerCreatorCommand(CMD_ADD_ADMIN, ::AddAdmin)
-        registerCreatorCommand(CMD_ADD_CHAT, ::AddChat)
-        registerCreatorCommand(CMD_SLOWMODE, ::SlowmodeSetting)
-        registerCreatorCommand(CMD_UPDATE_CHAT_MODEL, ::UpdateChatModel)
-        registerCreatorCommand(CMD_UPDATE_IMAGE_GEN_MODEL, ::UpdateImageGenModel)
-        registerCreatorCommand(CMD_UPDATE_REASONING_EFFORT, ::UpdateReasoningEffort)
+    private companion object {
+        val CHAT_OPTIONS = CommandOptions(Access.MEMBER, isAi = true)
     }
 
+    private val botUsername = services.config.telegramBotUsername
+    private val registry = CommandRegistry(botUsername, SimpleAuthority(services.config.creatorId))
+    private val commandExecutor = CommandExecutor(services.config.creatorId)
+
+    init {
+        register(General.CMD_START, Access.ANYONE, ::Start)
+        register(General.CMD_MYID, Access.ANYONE, ::MyId)
+        register(General.CMD_ABOUT, Access.ANYONE, ::About)
+
+        register(User.CMD_CHAT, CHAT_OPTIONS, ::Chat)
+        register(User.CMD_IMAGE_GEN, CommandOptions(Access.MEMBER, isAi = true), ::ImageGen)
+        register(User.CMD_CHATCTX, Access.MEMBER, ::ChatCtx)
+        register(User.CMD_CHAT_CTX_REMOVE, Access.MEMBER, ::ChatCtxRemove)
+
+        register(Admin.CMD_ENABLE, Access.ADMIN, ::CommandState)
+        register(Admin.CMD_DISABLE, Access.ADMIN) { CommandState(it, disable = true) }
+        register(Admin.CMD_BAN_LIST, Access.ADMIN, ::Banlist)
+        register(Admin.CMD_BAN_USER, Access.ADMIN, ::BanUser)
+        register(Admin.CMD_UNBAN_USER, Access.ADMIN, ::UnbanUser)
+        register(Admin.CMD_RM_ADMIN, Access.ADMIN, ::RemoveAdmin)
+        register(Admin.CMD_RM_CHAT, Access.ADMIN, ::RemoveChat)
+        register(Admin.CMD_ADMIN_LIST, CommandOptions(Access.ADMIN, privateChatOnly = true), ::AdminList)
+        register(Admin.CMD_CHAT_ALLOW_LIST, CommandOptions(Access.ADMIN, privateChatOnly = true), ::ChatAllowlist)
+
+        register(Creator.CMD_ADD_ADMIN, Access.OWNER, ::AddAdmin)
+        register(Creator.CMD_ADD_CHAT, Access.OWNER, ::AddChat)
+        register(Creator.CMD_SLOWMODE, Access.OWNER, ::SlowmodeSetting)
+        register(Creator.CMD_UPDATE_CHAT_MODEL, Access.OWNER, ::UpdateChatModel)
+        register(Creator.CMD_UPDATE_IMAGE_GEN_MODEL, Access.OWNER, ::UpdateImageGenModel)
+        register(Creator.CMD_UPDATE_REASONING_EFFORT, Access.OWNER, ::UpdateReasoningEffort)
+    }
+
+    @Volatile
+    private var isStopping = false
+
     override fun onUpdate(update: Update): BotApiMethod<*>? {
-        if (update.hasMessage() && update.message.isReply && update.message.hasText()) {
-            val message = update.message
+        if (isStopping) return null
 
-            if (shouldProcessMessage(message))
-                processMessage(update, message)
-        }
-
-        registry.handleUpdate(this, update)
+        if (update.hasMessage() && update.message.continuesDialog())
+            commandExecutor.execute(Chat(commandContext(MessageContext(this, update, update.message.text))), CHAT_OPTIONS)
+        else
+            registry.handleUpdate(this, update)
 
         return null
     }
 
+    // the library only logs a failed call by default, while the commands have to know about it
     override fun handleTelegramApiException(e: TelegramApiException) {
-        if (TelegramFormattingException.isFormattingError(e))
-            throw TelegramFormattingException(e)
-
         throw e
     }
 
-    private fun createCommandOptions(
-        checkRights: Boolean = true,
-        isAdminCommand: Boolean = false,
-        isCreatorCommand: Boolean = false,
-        isLongRunningCommand: Boolean = false,
-        privateChatOnly: Boolean = false
-    ) =
-        CommandOptions(checkRights, isAdminCommand, isCreatorCommand, isLongRunningCommand, privateChatOnly)
-
-    private fun executeLongRunningCommand(botCommand: BotCommand) {
-        commandExecutor.execute(botCommand, createCommandOptions(isLongRunningCommand = true))
+    /**
+     * Leaves the updates that still come to the next run of the bot. The last poll may bring some while the process
+     * waits for its commands; no later poll confirms them, so telegram sends them again, and they must not run twice.
+     */
+    fun stopHandlingUpdates() {
+        isStopping = true
     }
 
-    private fun shouldProcessMessage(message: Message): Boolean {
-        val replyToMessage = message.replyToMessage
-        val isReplyToBot = replyToMessage.from.userName == botConfig.telegramBotUsername
-        return isReplyToBot && !replyToMessage.hasPhoto() && !message.text.startsWith("/")
+    /** Waits for the answers that are already being paid for, called when the process is asked to stop. */
+    suspend fun awaitRunningCommands(timeout: Duration) =
+        commandExecutor.awaitRunning(timeout)
+
+    // a reply to a text of the bot goes on with the dialog without a command, unless it is meant for somebody else
+    private fun Message.continuesDialog(): Boolean {
+        val replied = repliedMessage ?: return false
+
+        return hasText() &&
+                !text.startsWith("/") &&
+                replied.isWrittenBy(botUsername) &&
+                !(replied.hasPhoto() || replied.hasAudio() || replied.hasVoice()) &&
+                !mentionsSomebodyElse()
     }
 
-    private fun processMessage(update: Update, message: Message) {
-        if (hasMention(message)) return
-        if (message.replyToMessage.hasAudio() || message.replyToMessage.hasVoice()) return
-        executeLongRunningCommand(Chat(BotCommandContext(MessageContext(this, update, ""), services)))
+    private fun Message.mentionsSomebodyElse(): Boolean =
+        entities.orEmpty().any {
+            when (it.type) {
+                EntityType.TEXTMENTION -> true
+                EntityType.MENTION -> !text.substring(it.offset, it.offset + it.length).equals("@$botUsername", ignoreCase = true)
+                else -> false
+            }
+        }
+
+    private fun register(name: String, access: Access, command: (BotCommandContext) -> BotCommand) =
+        register(name, CommandOptions(access), command)
+
+    private fun register(name: String, options: CommandOptions, command: (BotCommandContext) -> BotCommand) {
+        registry.register(SimpleCommand("/$name") { commandExecutor.execute(command(commandContext(it)), options) })
     }
 
-    private fun hasMention(message: Message): Boolean =
-        message.entities.orEmpty().any { it.type == EntityType.MENTION || it.type == EntityType.TEXTMENTION }
-
-    private fun registerCommand(command: String, botCommand: CommandFactory, options: CommandOptions) {
-        registry.register(SimpleCommand("/$command") { commandExecutor.execute(botCommand(BotCommandContext(it, services)), options) })
-    }
-
-    private fun registerSimpleCommand(command: String, botCommand: CommandFactory, checkRights: Boolean = false) {
-        registerCommand(command, botCommand, createCommandOptions(checkRights = checkRights))
-    }
-
-    private fun registerLongRunningCommand(command: String, botCommand: CommandFactory) {
-        registerCommand(command, botCommand, createCommandOptions(isLongRunningCommand = true))
-    }
-
-    private fun registerAdminCommand(command: String, botCommand: CommandFactory, privateChatOnly: Boolean = false) {
-        registerCommand(command, botCommand, createCommandOptions(isAdminCommand = true, privateChatOnly = privateChatOnly))
-    }
-
-    private fun registerCreatorCommand(command: String, botCommand: CommandFactory, privateChatOnly: Boolean = false) {
-        registerCommand(command, botCommand, createCommandOptions(isCreatorCommand = true, privateChatOnly = privateChatOnly))
-    }
+    private fun commandContext(messageContext: MessageContext) =
+        BotCommandContext(messageContext, services)
 }

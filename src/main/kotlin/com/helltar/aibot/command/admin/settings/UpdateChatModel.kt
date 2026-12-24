@@ -1,31 +1,27 @@
 package com.helltar.aibot.command.admin.settings
 
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
 import com.helltar.aibot.command.CommandNames
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.database.dao.configurationsDao
+import com.helltar.aibot.messages.BotMessages
 
-class UpdateChatModel(ctx: BotCommandContext) : BotCommand(ctx) {
+class UpdateChatModel(context: BotCommandContext) : BotCommand(context) {
 
     override suspend fun run() {
-        if (arguments.isEmpty()) {
-            val chatModel = configurationsDao.chatModel()
-            replyToMessage(BotMessages.Usage.updateChatModel(chatModel))
-            return
-        }
+        val model = arguments.firstOrNull()
 
-        val modelName = arguments[0].trim()
+        val text =
+            when {
+                model == null -> BotMessages.Usage.updateChatModel(configurationsDao.chatModel())
+                !model.isModelName() -> BotMessages.Models.BAD_MODEL_NAME
+                else -> {
+                    configurationsDao.updateChatModel(model)
+                    BotMessages.Models.chatSuccessUpdate(model)
+                }
+            }
 
-        if (modelName.length < 3) {
-            replyToMessage(BotMessages.Models.BAD_MODEL_NAME_LENGTH)
-            return
-        }
-
-        if (configurationsDao.updateChatModel(modelName))
-            replyToMessage(BotMessages.Models.chatSuccessUpdate(modelName))
-        else
-            replyToMessage(BotMessages.Models.CHAT_FAIL_UPDATE)
+        reply(text)
     }
 
     override fun commandName() =

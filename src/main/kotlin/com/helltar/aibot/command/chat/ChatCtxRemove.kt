@@ -1,37 +1,30 @@
 package com.helltar.aibot.command.chat
 
+import com.helltar.aibot.chat.ChatHistory
+import com.helltar.aibot.chat.DialogId
+import com.helltar.aibot.command.BotCommand
 import com.helltar.aibot.command.BotCommandContext
-import com.helltar.aibot.messages.BotMessages
-import com.helltar.aibot.chat.ChatHistoryManager
-import com.helltar.aibot.command.base.BotCommand
 import com.helltar.aibot.command.CommandNames
+import com.helltar.aibot.database.dao.sudoersDao
+import com.helltar.aibot.messages.BotMessages
+import com.helltar.aibot.telegram.authorId
+import com.helltar.aibot.telegram.authorName
 
-class ChatCtxRemove(ctx: BotCommandContext) : BotCommand(ctx) {
+class ChatCtxRemove(context: BotCommandContext) : BotCommand(context) {
 
     override suspend fun run() {
-        val repliedUser = message.replyToMessage?.from
-        val repliedUserId: Long? = repliedUser?.id
+        val targetId = repliedMessage?.authorId ?: authorId
+        val targetName = repliedMessage?.authorName.takeIf { targetId != authorId }
 
-        val (targetUserId, username) =
-            if (isReply) {
-                if (!isAdmin()) {
-                    replyToMessage(BotMessages.Command.ADMIN_ONLY)
-                    return
-                }
+        val text =
+            when {
+                targetId != authorId && !sudoersDao.isAdmin(authorId) -> BotMessages.Command.ADMIN_ONLY
+                isCreator(targetId) && !isCreator(authorId) -> BotMessages.Command.CREATOR_CONTEXT_CANNOT_BE_DELETED
+                ChatHistory().clear(DialogId(message.chatId, targetId)) -> BotMessages.Chat.contextRemoved(targetName)
+                else -> BotMessages.Chat.contextEmpty(targetName)
+            }
 
-                repliedUserId?.let { it to " (<b>${repliedUser.firstName}</b>)" } ?: return
-            } else
-                this.userId to ""
-
-        if (isCreator(targetUserId) && !isCreator(this.userId)) {
-            replyToMessage(BotMessages.Command.CREATOR_CONTEXT_CANNOT_BE_DELETED)
-            return
-        }
-
-        if (ChatHistoryManager(targetUserId).clear())
-            replyToMessage(BotMessages.Chat.contextRemoved(username))
-        else
-            replyToMessage(BotMessages.Chat.contextEmpty(username))
+        reply(text)
     }
 
     override fun commandName() =
