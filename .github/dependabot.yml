@@ -48,7 +48,7 @@ updates:
     commit-message:
       prefix: build
     ignore:
-      # the jre major is the bot's jvm: the build targets 21, so a bump here is a decision, not a refresh.
+      # the major is the bot's jvm, in both stages: the build targets 21, so a bump here is a decision, not a refresh.
       - dependency-name: eclipse-temurin
         update-types:
           - version-update:semver-major

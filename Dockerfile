@@ -1,15 +1,16 @@
-FROM gradle:9.9.2-jdk21-alpine AS builder
+FROM eclipse-temurin:21-jdk-alpine AS builder
 
 WORKDIR /app
 
-COPY build.gradle.kts gradle.properties settings.gradle.kts ./
-COPY gradle/libs.versions.toml gradle/
-COPY src ./src
+# the wrapper brings the same gradle here as everywhere else
+COPY gradlew build.gradle.kts gradle.properties settings.gradle.kts ./
+COPY gradle ./gradle
+COPY src/main ./src/main
 
-# the dependencies live in a cache mount rather than in a warm-up layer, so they survive a change to
-# the build files, which would throw the layer away
-RUN --mount=type=cache,target=/home/gradle/.gradle \
-    gradle --no-daemon shadowJar
+# gradle and the dependencies live in a cache mount rather than in a warm-up layer, so they survive a change
+# to the build files, which would throw the layer away
+RUN --mount=type=cache,target=/root/.gradle \
+    ./gradlew --no-daemon shadowJar
 
 FROM eclipse-temurin:21-jre-alpine
 

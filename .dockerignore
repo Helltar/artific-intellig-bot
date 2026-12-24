@@ -1,7 +1,8 @@
 *
 
-!src
-!gradle/libs.versions.toml
+!src/main
+!gradlew
+!gradle
 !build.gradle.kts
 !gradle.properties
 !settings.gradle.kts
