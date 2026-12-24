@@ -5,18 +5,16 @@ import com.helltar.aibot.database.Database.dbTransaction
 import com.helltar.aibot.database.fit
 import com.helltar.aibot.database.models.SudoersData
 import com.helltar.aibot.database.tables.AdminsTable
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.r2dbc.deleteWhere
-import org.jetbrains.exposed.v1.r2dbc.insertIgnore
-import org.jetbrains.exposed.v1.r2dbc.select
-import org.jetbrains.exposed.v1.r2dbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class SudoersDao {
 
     // checked on every command
-    private val adminIds = CachedSet { dbTransaction { AdminsTable.select(AdminsTable.userId).map { it[AdminsTable.userId] }.toList() } }
+    private val adminIds = CachedSet { dbTransaction { AdminsTable.select(AdminsTable.userId).map { it[AdminsTable.userId] } } }
 
     // the row exists after an insert or an ignored duplicate alike, so the cache follows either way
     suspend fun add(userId: Long, username: String?): Boolean =
@@ -47,7 +45,7 @@ class SudoersDao {
                     it[AdminsTable.username],
                     it[AdminsTable.createdAt].toInstant()
                 )
-            }.toList()
+            }
     }
 }
 

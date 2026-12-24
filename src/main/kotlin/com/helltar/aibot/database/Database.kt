@@ -3,54 +3,72 @@ package com.helltar.aibot.database
 import com.helltar.aibot.Config
 import com.helltar.aibot.database.Migrations.migrate
 import com.helltar.aibot.database.tables.*
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
-import org.jetbrains.exposed.v1.r2dbc.R2dbcTransaction
-import org.jetbrains.exposed.v1.r2dbc.SchemaUtils
-import org.jetbrains.exposed.v1.r2dbc.batchInsert
-import org.jetbrains.exposed.v1.r2dbc.insertIgnore
-import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.Database as ExposedDatabase
 
 object Database {
 
+    // a small bot needs only a few, and most of the time none
+    private const val MAX_CONNECTIONS = 5
+    private const val MIN_IDLE_CONNECTIONS = 1
+
+    // how long a command waits for a connection when the database is unreachable
+    private const val CONNECTION_TIMEOUT_MILLIS = 10_000L
+
     fun init(config: Config.BotConfig, toggleableCommands: List<String>) {
-        // pooled: without a pool every transaction opens a new connection to postgres; a small bot needs only a few
-        val url = "r2dbc:pool:postgresql://${config.postgresqlHost}:5432/${config.databaseName}?initialSize=1&maxSize=5"
+        val url = "jdbc:postgresql://${config.postgresqlHost}:5432/${config.databaseName}"
         init(url, config.databaseUser, config.databasePassword, config.creatorId, toggleableCommands)
     }
 
     // takes the url itself, so the tests can point it at a database of their own
-    internal fun init(url: String, user: String, password: String, creatorId: Long, toggleableCommands: List<String>): R2dbcDatabase {
-        val database = R2dbcDatabase.connect(url, user = user, password = password)
+    internal fun init(url: String, user: String, password: String, creatorId: Long, toggleableCommands: List<String>): ExposedDatabase {
+        val pool =
+            HikariDataSource(
+                HikariConfig().apply {
+                    jdbcUrl = url
+                    username = user
+                    this.password = password
+                    maximumPoolSize = MAX_CONNECTIONS
+                    minimumIdle = MIN_IDLE_CONNECTIONS
+                    connectionTimeout = CONNECTION_TIMEOUT_MILLIS
+                }
+            )
 
-        // one transaction: a failed migration leaves the database as it was, postgres rolls ddl back too
-        runBlocking {
-            suspendTransaction(database) {
-                migrate()
-                createTables()
-                createSudoUser(creatorId)
-                initializeCommands(toggleableCommands)
-            }
+        val database = ExposedDatabase.connect(pool)
+
+        // the migrations and their versions are committed together, by the first `SchemaUtils.create` after them:
+        // a failed one leaves the tables as they were, postgres rolls ddl back too
+        transaction(database) {
+            migrate()
+            createTables()
+            createSudoUser(creatorId)
+            initializeCommands(toggleableCommands)
         }
 
         return database
     }
 
-    suspend fun <T> dbTransaction(block: suspend R2dbcTransaction.() -> T): T =
+    suspend fun <T> dbTransaction(block: JdbcTransaction.() -> T): T =
         withContext(Dispatchers.IO) {
-            suspendTransaction { block() }
+            transaction { block() }
         }
 
-    private suspend fun createTables() {
+    private fun createTables() {
         SchemaUtils.create(
             AdminsTable, AllowedChatsTable, BannedUsersTable, ChatMessagesTable,
             CommandStatesTable, SettingsTable, SlowmodeUsageTable
         )
     }
 
-    private suspend fun createSudoUser(creatorId: Long) {
+    private fun createSudoUser(creatorId: Long) {
         AdminsTable
             .insertIgnore {
                 it[userId] = creatorId
@@ -59,7 +77,7 @@ object Database {
     }
 
     // ignore: a command already known keeps the state an admin gave it
-    private suspend fun initializeCommands(toggleableCommands: List<String>) {
+    private fun initializeCommands(toggleableCommands: List<String>) {
         CommandStatesTable.batchInsert(toggleableCommands, ignore = true, shouldReturnGeneratedValues = false) {
             this[CommandStatesTable.commandName] = it
             this[CommandStatesTable.isDisabled] = false

@@ -1,5 +1,5 @@
 import com.helltar.aibot.database.Database
-import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
+import org.jetbrains.exposed.v1.jdbc.Database as ExposedDatabase
 import org.junit.jupiter.api.Assumptions
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.GenericContainer
@@ -53,7 +53,7 @@ class TestPostgres private constructor(image: String) {
     }
 
     // what the bot does on startup, against the database of the given name
-    fun initBot(database: String): R2dbcDatabase =
+    fun initBot(database: String): ExposedDatabase =
         Database.init(url(database), USER, PASSWORD, CREATOR_ID, COMMANDS)
 
     fun psql(database: String, sql: String): String {
@@ -79,5 +79,5 @@ class TestPostgres private constructor(image: String) {
     }
 
     private fun url(database: String) =
-        "r2dbc:pool:postgresql://${container.host}:${container.getMappedPort(5432)}/$database?initialSize=1&maxSize=5"
+        "jdbc:postgresql://${container.host}:${container.getMappedPort(5432)}/$database"
 }

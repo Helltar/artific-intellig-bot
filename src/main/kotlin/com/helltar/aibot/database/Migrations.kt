@@ -1,15 +1,15 @@
 package com.helltar.aibot.database
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlinx.coroutines.flow.singleOrNull
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.max
 import org.jetbrains.exposed.v1.javatime.timestampWithTimeZone
-import org.jetbrains.exposed.v1.r2dbc.R2dbcTransaction
-import org.jetbrains.exposed.v1.r2dbc.SchemaUtils
-import org.jetbrains.exposed.v1.r2dbc.exists
-import org.jetbrains.exposed.v1.r2dbc.insert
-import org.jetbrains.exposed.v1.r2dbc.select
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.exists
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -19,7 +19,8 @@ import java.time.ZoneOffset
  * `SchemaUtils.create` only creates the tables that are missing: a renamed table or a changed column
  * never reaches an existing database, which would get a new empty table next to the old one instead.
  * Such changes are written here as SQL, applied once, in order, and recorded in `schema_version`.
- * They run in the transaction of the startup, so a failed one leaves the database as it was.
+ * They run in one transaction, so a failed one leaves the tables as they were. Only an empty
+ * `schema_version` may stay behind, since `SchemaUtils.create` commits: the next start begins anew with it.
  *
  * A new database gets the current schema from `SchemaUtils.create` and is only marked with the latest version.
  */
@@ -44,7 +45,7 @@ internal object Migrations {
             Migration(1, "snake_case table names, timestamptz, chat message index, drop unused tables") { snakeCaseAndTimestamptz() }
         )
 
-    suspend fun R2dbcTransaction.migrate() {
+    fun JdbcTransaction.migrate() {
         SchemaUtils.create(SchemaVersionTable)
 
         val current = currentVersion() ?: baseline()
@@ -56,16 +57,19 @@ internal object Migrations {
                 migration.statements().forEach { exec(it) }
                 SchemaVersionTable.insert { it[version] = migration.version }
             }
+
+        // the names of the tables are cached, and a renamed one would be created once more
+        currentDialectMetadata.resetCaches()
     }
 
-    private suspend fun currentVersion(): Int? =
+    private fun currentVersion(): Int? =
         SchemaVersionTable
             .select(SchemaVersionTable.version.max())
             .singleOrNull()
             ?.get(SchemaVersionTable.version.max())
 
     // a database without a version is either new, or from before the migrations and still to be migrated
-    private suspend fun baseline(): Int =
+    private fun baseline(): Int =
         if (LegacyChatHistoryTable.exists())
             0
         else {

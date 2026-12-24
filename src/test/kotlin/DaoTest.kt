@@ -2,7 +2,7 @@ import com.helltar.aibot.database.dao.*
 import com.helltar.aibot.openai.ApiConfig.ChatRole
 import com.helltar.aibot.openai.models.common.MessageData
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.exposed.v1.r2dbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.telegram.telegrambots.meta.api.objects.User
 import java.time.Duration
 import java.time.Instant

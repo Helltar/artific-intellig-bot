@@ -5,20 +5,17 @@ import com.helltar.aibot.database.Database.dbTransaction
 import com.helltar.aibot.database.fit
 import com.helltar.aibot.database.models.BanlistData
 import com.helltar.aibot.database.tables.BannedUsersTable
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.singleOrNull
-import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.r2dbc.deleteWhere
-import org.jetbrains.exposed.v1.r2dbc.insertIgnore
-import org.jetbrains.exposed.v1.r2dbc.select
-import org.jetbrains.exposed.v1.r2dbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.telegram.telegrambots.meta.api.objects.User
 
 class BanlistDao {
 
     // checked on every command
-    private val bannedIds = CachedSet { dbTransaction { BannedUsersTable.select(BannedUsersTable.userId).map { it[BannedUsersTable.userId] }.toList() } }
+    private val bannedIds = CachedSet { dbTransaction { BannedUsersTable.select(BannedUsersTable.userId).map { it[BannedUsersTable.userId] } } }
 
     // the row exists after an insert or an ignored duplicate alike, so the cache follows either way
     suspend fun ban(user: User, reason: String?): Boolean =
@@ -60,7 +57,7 @@ class BanlistDao {
                     it[BannedUsersTable.reason],
                     it[BannedUsersTable.bannedAt].toInstant()
                 )
-            }.toList()
+            }
     }
 }
 
